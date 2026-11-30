@@ -1,0 +1,4 @@
+# Store and check out text files with LF, overriding core.autocrlf on any
+# machine/IDE. Keeps build output (LF) consistent with the working tree so
+# no phantom line-ending changes appear after a rebuild.
+* text=auto eol=lf
