@@ -238,6 +238,39 @@ dsh-skills-nexus link trae-cn --force               # 冲突时替换已有条�
 `KIMI_CODE_HOME` 与 `GEMINI_CLI_HOME` 刻意不作为扫描根：它们替换的是客户端自己的数据根/home，客户端搬家后要用 `--source-dir` 显式跟随。
 每个来源只扫自己的 vendor 根——兼容目录（`~/.agents`、`~/.claude`、`~/.codex`）一律不并入，所以 `~/.agents` 只以 `shared` 出现一次。
 
+### 各来源的项目级技能目录（参考资料）
+
+下表是上述 19 个来源各自在**项目根目录**下约定的技能文件夹，供后续扩展项目技能作用域时参考；当前 `link` 不扫描这些目录。每个平台只列一个敲定路径，平台自身兼容的其他目录不列；`<project>` 指项目根目录。
+
+| 平台（source） | 项目级技能文件夹 | 用户级技能文件夹（对照） |
+|---|---|---|
+| `trae-cn` | `<project>/.trae/skills/` | `~/.trae-cn/skills/` |
+| `trae` | `<project>/.trae/skills/` | `~/.trae/skills/` |
+| `qoder` | `<project>/.qoder/skills/` | `~/.qoder/skills/` |
+| `qoder-cn` | `<project>/.qoder/skills/` | `~/.qoder-cn/skills/` |
+| `codebuddy` | `<project>/.codebuddy/skills/` | `~/.codebuddy/skills/` |
+| `workbuddy` | `<project>/.workbuddy/skills/` | `~/.workbuddy/skills/` |
+| `copilot` | `<project>/.github/skills/` | `~/.copilot/skills/` |
+| `claude-code` | `<project>/.claude/skills/` | `~/.claude/skills/` |
+| `pi` | `<project>/.pi/skills/` | `~/.pi/agent/skills/` |
+| `codex` | `<project>/.agents/skills/` | `~/.agents/skills/` |
+| `cursor` | `<project>/.cursor/skills/` | `~/.cursor/skills/` |
+| `shared` | `<project>/.agents/skills/` | `~/.agents/skills/` |
+| `opencode` | `<project>/.opencode/skills/` | `~/.config/opencode/skills/` |
+| `gemini` | `<project>/.gemini/skills/` | `~/.gemini/skills/` |
+| `zcode` | `<project>/.zcode/skills/` | `~/.zcode/skills/` |
+| `openclaw` | `<workspace>/skills/` | `~/.openclaw/skills/` |
+| `augment` | `<project>/.augment/skills/` | `~/.augment/skills/` |
+| `kimi-code` | `<project>/.kimi-code/skills/` | `~/.kimi-code/skills/` |
+| `windsurf` | `<project>/.windsurf/skills/` | `~/.codeium/windsurf/skills/` |
+
+出处：本表以官方文档为准，部分参考了国内官方中文文档及论坛，具体见下列几项：
+
+- `trae-cn`、`windsurf`：Trae CN 文档（docs.trae.cn）、Windsurf 文档（docs.windsurf.com）。
+- `workbuddy`：WorkBuddy 官方页面只说明「用户目录 + 项目目录」两级结构；字面路径来自中文技术资料（非官方）。
+- `codex`：Codex 中文教程 codex-cnblog.com/docs/build-skills（非 OpenAI 官方）——REPO 为 `$REPO_ROOT/.agents/skills`，USER 为 `~/.agents/skills`，另有 ADMIN 级 `/etc/codex/skills`；没有 `.codex/skills` 这一项。
+- `pi`：docs.pi.dev/latest/skills 与 pidocs.seepine.com/skills.html——项目级 `.pi/skills/`，仅在项目被信任后加载，不含 `agent/` 一层；用户级 `~/.pi/agent/skills/`。`.pi/skills/` 根目录下的独立 `.md` 文件也会被发现为技能。
+
 | 参数 | 作用 |
 |---|---|
 | `--source-dir <path>` | 覆盖当前来源根目录（支持空格及 `--source-dir=<path>` 写法） |
