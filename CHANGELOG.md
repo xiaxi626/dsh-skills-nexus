@@ -4,6 +4,25 @@
 
 ## [Unreleased]
 
+**2026-11-30 · Docs · 修复两处 README/docs 死链**
+
+- **背景**：(1) 首页「社区验证演练」列表引用 `docs/verify-switch-version.md`，该文件从未存在（首页拆分时按功能清单罗列，演练文档未写、链接先上）；同一行「add/update JSON」项指向的是版本锁定文档，与前面「版本锁定」项重复；中文版「更新流水线」误链英文版。(2) `docs/verify-collection-support.md` / `.zh-CN.md` 用仓库根视角路径 `docs/subdir-design.md` 作 href，从 `docs/` 目录解析成 `docs/docs/subdir-design.md`。两处在 GitHub 与 npm 页面（相对链接改写为 GitHub）均 404。
+- **变更**：`README.md` / `README_CN.md` 列表删去 switch-version 与「add/update JSON」两项，中文版「更新流水线」改指 `.zh-CN.md`；两份 `verify-collection-support` 的 href 改为 `subdir-design.md`（链接文字不动）。四个文件各一行，代码与 `lib/` 未动。
+- **验证方式**：脚本扫描全部 `README*.md` 与 `docs/**/*.md` 的相对链接目标（Markdown 链接 + `<img src>`），修复后指向 `docs/**` 与 `README*.md` 的 140 个目标全部存在于仓库，`verify-switch-version` 残留引用 0。
+- **不做**：不补写 `docs/verify-switch-version.md` 演练文档；不把 `verify-clone-retry` / `verify-collection-support` / `verify-list-loading-perf` 加进该列表（后者目前无任何入口链接，按维护者决定不处理）。
+
+**2026-11-30 · Docs · 通道 E 补「各来源的项目级技能目录」参考表（双语）**
+
+- **变更**：「通道 E：外部引用（link）」的「支持的来源」表后新增小节：19 个来源各一个项目级技能目录路径（每个平台只列主路径，兼容目录不列），保留用户级路径作对照，附 trae-cn / windsurf / workbuddy / codex / pi 的出处说明。首提交只落了中文版 `docs/sources-and-packages.zh-CN.md`；本轮补齐英文版 `docs/sources-and-packages.md`（同位置、同表格、同出处说明，正文按英文版 ~85 列折行风格），消除成对文档单语漂移。
+- **边界**：当前 `link` 不扫描这些目录，本表仅供后续扩展项目技能作用域参考；纯文档改动，未触及 `src/` 与 `lib/`。
+- **验证方式**：两份文件的小节表格逐行比对（19 行，`Compare-Object` 零差异）。
+
+**2026-11-30 · Changed · 新增 `.gitattributes` 强制工作区 LF**
+
+- **背景**：本机 `core.autocrlf` / IDE 会让检出写成 CRLF，而 `lib/` 构建产物是 LF，`git status` 出现 22 个「幻影修改」（内容零差异、仅行尾不同）。
+- **变更**：新增 `.gitattributes`，`* text=auto eol=lf`——仓库级设置覆盖任何机器 / IDE 的 autocrlf，检出即写 LF。
+- **验证方式**：索引 blob 本就全是 LF（renormalize 无内容变化）；`git add --renormalize lib/` 后 22 个幻影修改清空、零真实 diff，`git status` 干净。
+
 ## [0.12.0] - 2026-11-23
 
 **2026-11-22 · Fixed · `add` 显式拒绝 `--dry-run`，不再静默安装（issue #23）**

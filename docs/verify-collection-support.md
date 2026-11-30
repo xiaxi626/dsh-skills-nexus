@@ -319,7 +319,7 @@ so after `[g]` you will also see the 21 `skill-*` entries — that is expected.
   `trae-community/trae-skills` should behave identically (12 skills under
   `skills/`, root docs filtered).
 - **P2 shared-clone design** — not implemented (v1 is independent clones);
-  see [docs/subdir-design.md](docs/subdir-design.md) for the trade-off and the
+  see [docs/subdir-design.md](subdir-design.md) for the trade-off and the
   two hidden pitfalls (shared-ref identity, lock ownership).
 - **Sparse degradation** — "Git lacks `sparse-checkout`" can't be reproduced
   with a modern Git on this machine; the fallback branches (full-checkout

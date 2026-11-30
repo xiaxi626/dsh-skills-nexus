@@ -114,7 +114,7 @@ The full reference lives in `README_FULL.md` — every flag, every edge case, ev
 | Nexus vs `dsh plugin` — which one to pick | [nexus vs plugin](docs/nexus-vs-plugin.md) |
 | Subdir design trade-offs | [Subdir design](docs/subdir-design.md) |
 
-Community verification walkthroughs: [link sources](docs/verify-link-sources.md) · [project skills](docs/verify-project-skills.md) · [version lock](docs/verify-version-lock.md) · [import/export](docs/verify-import-export.md) · [doctor](docs/verify-doctor.md) · [rollback](docs/verify-rollback.md) · [group operations](docs/verify-group-operations.md) · [completions](docs/verify-completions.md) · [purge](docs/verify-purge.md) · [update pipeline](docs/verify-plugin-install.md) · [switch-version](docs/verify-switch-version.md) · [add/update JSON](docs/verify-version-lock.md)
+Community verification walkthroughs: [link sources](docs/verify-link-sources.md) · [project skills](docs/verify-project-skills.md) · [version lock](docs/verify-version-lock.md) · [import/export](docs/verify-import-export.md) · [doctor](docs/verify-doctor.md) · [rollback](docs/verify-rollback.md) · [group operations](docs/verify-group-operations.md) · [completions](docs/verify-completions.md) · [purge](docs/verify-purge.md) · [update pipeline](docs/verify-plugin-install.md)
 
 ## Uninstall
 

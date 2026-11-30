@@ -300,7 +300,7 @@ unset DSH_HOME
   对真实的 `trae-community/trae-skills` 应表现一致（12 个 skill 在 `skills/`
   下，根目录文档被过滤）。
 - **P2 共享克隆设计** —— 未实现（v1 是独立克隆）；权衡与两个隐藏坑
-  （共享判定键、锁的归属）见 [docs/subdir-design.md](docs/subdir-design.md)。
+  （共享判定键、锁的归属）见 [docs/subdir-design.md](subdir-design.md)。
 - **稀疏降级** —— 「本机 Git 缺 `sparse-checkout`」在现代 Git 下无法复现；
   降级分支（整仓回退、警告可见性、重试/清理）由注入 mock 的
   `test/git-sparse-probe.test.ts` 覆盖；filter 被忽略的警告则由本指南每个

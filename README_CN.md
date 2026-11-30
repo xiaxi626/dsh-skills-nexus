@@ -113,7 +113,7 @@ CLI 和 Web 面板驱动同一份 manifest、同一批克隆、同一套跨进�
 | nexus vs `dsh plugin` —— 该用哪个 | [nexus 与 plugin](docs/nexus-vs-plugin.zh-CN.md) |
 | Subdir 设计取舍 | [Subdir 设计](docs/subdir-design.md) |
 
-社区验证演练：[link 来源](docs/verify-link-sources.zh-CN.md) · [项目技能](docs/verify-project-skills.zh-CN.md) · [版本锁定](docs/verify-version-lock.zh-CN.md) · [导入导出](docs/verify-import-export.zh-CN.md) · [doctor](docs/verify-doctor.zh-CN.md) · [rollback](docs/verify-rollback.zh-CN.md) · [分组操作](docs/verify-group-operations.zh-CN.md) · [命令补全](docs/verify-completions.zh-CN.md) · [purge](docs/verify-purge.zh-CN.md) · [更新流水线](docs/verify-plugin-install.md) · [switch-version](docs/verify-switch-version.md) · [add/update JSON](docs/verify-version-lock.zh-CN.md)
+社区验证演练：[link 来源](docs/verify-link-sources.zh-CN.md) · [项目技能](docs/verify-project-skills.zh-CN.md) · [版本锁定](docs/verify-version-lock.zh-CN.md) · [导入导出](docs/verify-import-export.zh-CN.md) · [doctor](docs/verify-doctor.zh-CN.md) · [rollback](docs/verify-rollback.zh-CN.md) · [分组操作](docs/verify-group-operations.zh-CN.md) · [命令补全](docs/verify-completions.zh-CN.md) · [purge](docs/verify-purge.zh-CN.md) · [更新流水线](docs/verify-plugin-install.zh-CN.md)
 
 ## 卸载
 

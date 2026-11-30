@@ -293,6 +293,53 @@ Every source scans its own vendor root only — the compatibility directories
 (`~/.agents`, `~/.claude`, `~/.codex`) are never merged in, so `~/.agents`
 appears exactly once, as `shared`.
 
+### Project-level skill directories per source (reference)
+
+The table below lists the skill folder each of the 19 sources above uses by
+convention under the **project root**, for reference when the project skill
+scope is extended later; `link` does not currently scan these directories. One
+settled path is listed per platform — the platform's other compatibility
+directories are omitted; `<project>` is the project root.
+
+| Platform (source) | Project-level skill folder | User-level skill folder (for comparison) |
+|---|---|---|
+| `trae-cn` | `<project>/.trae/skills/` | `~/.trae-cn/skills/` |
+| `trae` | `<project>/.trae/skills/` | `~/.trae/skills/` |
+| `qoder` | `<project>/.qoder/skills/` | `~/.qoder/skills/` |
+| `qoder-cn` | `<project>/.qoder/skills/` | `~/.qoder-cn/skills/` |
+| `codebuddy` | `<project>/.codebuddy/skills/` | `~/.codebuddy/skills/` |
+| `workbuddy` | `<project>/.workbuddy/skills/` | `~/.workbuddy/skills/` |
+| `copilot` | `<project>/.github/skills/` | `~/.copilot/skills/` |
+| `claude-code` | `<project>/.claude/skills/` | `~/.claude/skills/` |
+| `pi` | `<project>/.pi/skills/` | `~/.pi/agent/skills/` |
+| `codex` | `<project>/.agents/skills/` | `~/.agents/skills/` |
+| `cursor` | `<project>/.cursor/skills/` | `~/.cursor/skills/` |
+| `shared` | `<project>/.agents/skills/` | `~/.agents/skills/` |
+| `opencode` | `<project>/.opencode/skills/` | `~/.config/opencode/skills/` |
+| `gemini` | `<project>/.gemini/skills/` | `~/.gemini/skills/` |
+| `zcode` | `<project>/.zcode/skills/` | `~/.zcode/skills/` |
+| `openclaw` | `<workspace>/skills/` | `~/.openclaw/skills/` |
+| `augment` | `<project>/.augment/skills/` | `~/.augment/skills/` |
+| `kimi-code` | `<project>/.kimi-code/skills/` | `~/.kimi-code/skills/` |
+| `windsurf` | `<project>/.windsurf/skills/` | `~/.codeium/windsurf/skills/` |
+
+Sources: the table follows the official documentation, with some entries taken
+from official Chinese documentation and forums; see the items below:
+
+- `trae-cn`, `windsurf`: Trae CN docs (docs.trae.cn), Windsurf docs
+  (docs.windsurf.com).
+- `workbuddy`: the official WorkBuddy page only describes the two-level
+  "user directory + project directory" structure; the literal path comes from
+  Chinese technical write-ups (unofficial).
+- `codex`: the Chinese Codex tutorial codex-cnblog.com/docs/build-skills (not
+  official OpenAI) — REPO is `$REPO_ROOT/.agents/skills`, USER is
+  `~/.agents/skills`, plus an ADMIN level `/etc/codex/skills`; there is no
+  `.codex/skills` entry.
+- `pi`: docs.pi.dev/latest/skills and pidocs.seepine.com/skills.html — project
+  level is `.pi/skills/`, loaded only once the project is trusted, without the
+  `agent/` layer; user level is `~/.pi/agent/skills/`. Standalone `.md` files
+  directly under `.pi/skills/` are also discovered as skills.
+
 | Flag | Effect |
 |---|---|
 | `--source-dir <path>` | Override the selected source root (space or `--source-dir=<path>` form) |
