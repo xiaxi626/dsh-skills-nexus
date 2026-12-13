@@ -241,6 +241,9 @@ dsh-skills-nexus link windsurf                      # discover skills under ~/.c
 dsh-skills-nexus link zcode                         # discover skills under ~/.zcode/skills/
 dsh-skills-nexus link openclaw                      # discover skills under ~/.openclaw/skills/
 dsh-skills-nexus link trae --source-dir /path        # override the source root, not skills/
+dsh-skills-nexus link --project --from trae          # link the project-level .trae/skills bundles
+dsh-skills-nexus link --project --from shared        # .agents/skills (project level)
+dsh-skills-nexus list --project --sources qoder,trae # read-only discovery report
 dsh-skills-nexus remove --group trae --yes           # unlink; keep the external directories
 dsh-skills-nexus remove --group qoder --yes          # same for every qoder entry
 dsh-skills-nexus link trae-cn --dry-run             # preview without creating entries
@@ -296,10 +299,13 @@ appears exactly once, as `shared`.
 ### Project-level skill directories per source (reference)
 
 The table below lists the skill folder each of the 19 sources above uses by
-convention under the **project root**, for reference when the project skill
-scope is extended later; `link` does not currently scan these directories. One
-settled path is listed per platform — the platform's other compatibility
-directories are omitted; `<project>` is the project root.
+convention under the **project root**. The project skill scope currently
+discovers the settled W1 subset — `qoder`/`qoder-cn` (`<project>/.qoder/skills`),
+`trae`/`trae-cn` (`<project>/.trae/skills`) and `shared` (`<project>/.agents/skills`)
+— through `list --project --sources` and `link --project --from`; the other
+rows remain reference material and are rejected as unknown project sources for
+now. One settled path is listed per platform — the platform's other
+compatibility directories are omitted; `<project>` is the project root.
 
 | Platform (source) | Project-level skill folder | User-level skill folder (for comparison) |
 |---|---|---|

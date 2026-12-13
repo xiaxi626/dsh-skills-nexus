@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+**2026-12-13 · Added · CLI 链接平台项目来源（W1）**
+
+- **背景**：P1 已能从项目内发现 Qoder、Trae、`.agents` 的项目级技能，但 CLI 只能手输来源目录，也没有办法按来源 ID 预览或链接；项目报告里的来源数据只能从库函数拿到。
+- **变更**：
+  - `project.ts` 新增 `planProjectSourceLink(root, location)`：复用来源解析与 `includeRoot:false` 容器扫描，逐个技能派生链接名并检查 realpath containment；来源模式比目录模式严格——只有规范目标已位于同一来源内的活动链接才可 `replace`，其他来源的活链接/悬空链接、真实用户内容、同名禁用条目一律 `collision`，避免链入一个来源时改坏另一个来源。
+  - `link --project --from <source>`：接受来源 ID 或别名（如 `qoder-cn`），一次链接一个来源；与目录位置参数、`--group`、`--source-dir`、`--trae-cn-dir`、`--force` 互斥。未知来源退出 2，来源缺失/不安全退出 1。JSON 报告在原有形状上追加 `sourceId`/`sourceAliases`，`source` 为来源目录。
+  - `list --project --sources <csv|all>`：只读发现一个或多个项目来源；不传时输出与旧版完全一致，传了才追加 `sources[]`/`sourceSkills[]`。人类表格按来源分组显示 `ready`/`missing`/`not-a-directory`/`unsafe`/`duplicate` 与逐技能状态；`--sources` 与 `--names`/`--all` 互斥，且必须配 `--project`。
+  - `--help` 与四个 shell 补全模板同步 `--from`、`--sources`；来源目录仍只读，写入目标只有 `<project>/.dsh/skills{,-disabled}`，不写 manifest、不新增 HTTP 路由。
+- **验证方式**：`test/project-sources.test.ts` 增来源计划矩阵（可用/unchanged/replace、外来链接/真实内容/禁用条目拒绝、扁平 `.md`、同来源重名、根 `SKILL.md` 忽略）；`test/args.test.ts` 增 `--from`/`--sources` 解析与互斥；`test/cli-project.test.ts` 增进程级 `link --project --from`、`list --project --sources`、未知/缺失来源退出码与旧报告不变；`test/completions.test.ts` 更新 flag 漂移守卫。相关 159 例通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md`、`docs/build-on-nexus.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md` 成对更新。
+- **不做**：HTTP 路由与面板接线留待 P3；W2 映射留待 P4。
+
 **2026-12-13 · Added · 项目级平台来源只读发现（W1）**
 
 - **背景**：项目作用域此前只扫描项目根自身（`SKILL.md` / 一级子目录 / 扁平 `.md`），无法看到 Qoder、Trae、`.agents` 等平台放在项目内的技能目录；链接只能手输绝对目录，来源目录的知识没有进入同一份只读报告。

@@ -414,6 +414,128 @@ test('discovery leaves the source tree byte-for-byte unchanged', async () => {
   assert.equal(await snapshotTree(source), beforeHash)
 })
 
+/* ------------------------------------------------------------------ */
+/* Source link planning                                                */
+/* ------------------------------------------------------------------ */
+
+test('source link plan links available skills and keeps the source identity', async () => {
+  const root = await makeProject('source-plan')
+  const source = await makeSourceDir(root)
+  const alpha = await writeSkill(source, 'alpha')
+  const beta = await writeSkill(source, 'beta')
+  const location = await project.resolveProjectSource(root, 'qoder-cn')
+  assert.ok('config' in location)
+
+  const plan = await project.planProjectSourceLink(root, location)
+  assert.equal(plan.sourceId, 'qoder')
+  assert.deepEqual(plan.sourceAliases, ['qoder-cn'])
+  assert.deepEqual(
+    plan.results.map((result) => [result.name, result.status, result.target]),
+    [
+      ['alpha', 'link', alpha],
+      ['beta', 'link', beta],
+    ],
+  )
+})
+
+test('source link plan is unchanged for the same target and replaces a link inside the source', async () => {
+  const root = await makeProject('source-plan-replace')
+  const source = await makeSourceDir(root)
+  const alpha = await writeSkill(source, 'alpha')
+  const beta = await writeSkill(source, 'beta')
+  const staleBeta = await writeSkill(source, 'stale-beta')
+  await linkProjectSkill(root, 'alpha', alpha)
+  await linkProjectSkill(root, 'beta', staleBeta)
+
+  const location = await project.resolveProjectSource(root, 'qoder')
+  assert.ok('config' in location)
+  const plan = await project.planProjectSourceLink(root, location)
+  const status = new Map(plan.results.map((result) => [result.name, result]))
+  assert.equal(status.get('alpha')?.status, 'unchanged')
+  assert.equal(status.get('beta')?.status, 'replace')
+  assert.equal(status.get('beta')?.target, beta)
+})
+
+test('source link plan refuses foreign links, real content and disabled entries', async () => {
+  const root = await makeProject('source-plan-collisions')
+  const source = await makeSourceDir(root)
+  await writeSkill(source, 'foreign-skill')
+  await writeSkill(source, 'real-content')
+  const disabledTarget = await writeSkill(source, 'disabled-skill')
+  await writeSkill(source, 'available-skill')
+
+  const outside = await writeSkill(join(base, 'foreign-sources'), 'foreign')
+  await linkProjectSkill(root, 'foreign-skill', outside)
+  await writeSkill(project.projectSkillPath(root, 'real-content'), 'real-content')
+  await linkProjectSkill(root, 'disabled-skill', disabledTarget, false)
+
+  const location = await project.resolveProjectSource(root, 'qoder')
+  assert.ok('config' in location)
+  const plan = await project.planProjectSourceLink(root, location)
+  const status = new Map(plan.results.map((result) => [result.name, result]))
+
+  assert.equal(status.get('foreign-skill')?.status, 'collision')
+  assert.match(status.get('foreign-skill')?.error ?? '', /outside this source/)
+  assert.equal(status.get('real-content')?.status, 'collision')
+  assert.match(status.get('real-content')?.error ?? '', /user content/)
+  assert.equal(status.get('disabled-skill')?.status, 'collision')
+  assert.match(status.get('disabled-skill')?.error ?? '', /disabled entry/)
+  assert.equal(status.get('available-skill')?.status, 'link')
+
+  // Planning is read-only: the foreign link still points where it did.
+  assert.equal(await realpath(project.projectSkillPath(root, 'foreign-skill')), await realpath(outside))
+})
+
+test('source link plan reports flat markdown and duplicate names as unlinkable', async () => {
+  const root = await makeProject('source-plan-invalid')
+  const source = await makeSourceDir(root)
+  await writeFile(
+    join(source, 'flat-skill.md'),
+    '---\nname: flat-skill\ndescription: flat skill\n---\n',
+    'utf8',
+  )
+  for (const dirName of ['技能一', '技能二']) {
+    const dir = join(source, dirName)
+    await mkdir(dir, { recursive: true })
+    await writeFile(
+      join(dir, 'SKILL.md'),
+      '---\nname: duplicate-name\ndescription: duplicate\n---\n',
+      'utf8',
+    )
+  }
+
+  const location = await project.resolveProjectSource(root, 'qoder')
+  assert.ok('config' in location)
+  const plan = await project.planProjectSourceLink(root, location)
+  const flat = plan.results.find((result) => result.name === 'flat-skill')
+  assert.equal(flat?.status, 'invalid')
+  assert.match(flat?.error ?? '', /flat markdown/)
+  const duplicate = plan.results.filter((result) => result.name === 'duplicate-name')
+  assert.equal(duplicate.length, 2)
+  assert.equal(duplicate[0]?.status, 'link')
+  assert.equal(duplicate[1]?.status, 'collision')
+  assert.match(duplicate[1]?.error ?? '', /already claims/)
+})
+
+test('source link plan ignores a root SKILL.md in the source directory', async () => {
+  const root = await makeProject('source-plan-root-marker')
+  const source = await makeSourceDir(root)
+  await writeFile(
+    join(source, 'SKILL.md'),
+    '---\nname: container\ndescription: container marker\n---\n',
+    'utf8',
+  )
+  await writeSkill(source, 'inner-skill')
+
+  const location = await project.resolveProjectSource(root, 'qoder')
+  assert.ok('config' in location)
+  const plan = await project.planProjectSourceLink(root, location)
+  assert.deepEqual(
+    plan.results.map((result) => [result.name, result.status]),
+    [['inner-skill', 'link']],
+  )
+})
+
 /** Stable hash of a directory tree: names, entry kinds and file bytes. */
 async function snapshotTree(dir: string): Promise<string> {
   const lines: string[] = []

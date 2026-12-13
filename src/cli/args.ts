@@ -191,6 +191,8 @@ export interface ListOptions {
   projectRoot?: string
   /** Join the project links and the global entries into one human table. */
   all: boolean
+  /** `--sources <csv|all>`: discover platform project sources; requires `project`. */
+  sources?: string[]
 }
 
 /**
@@ -215,6 +217,7 @@ export function parseListArgs(argv: string[]): ListOptions {
   let project = false
   let projectRoot: string | undefined
   let all = false
+  let sources: string[] | undefined
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]!
@@ -250,10 +253,30 @@ export function parseListArgs(argv: string[]): ListOptions {
         throw new Error(`${flag} takes no value (got "${inlineVal}"); use ${flag} alone`)
       }
       all = true
+    } else if (flag === '--sources') {
+      if (sources !== undefined) throw new Error('--sources may only be given once')
+      const value = inlineVal ?? argv[++i]
+      if (
+        value === undefined ||
+        value.length === 0 ||
+        (inlineVal === undefined && value.startsWith('--'))
+      ) {
+        throw new Error(
+          '--sources requires a comma-separated source list or "all", e.g. --sources qoder,trae',
+        )
+      }
+      const parts = value.split(',').map((part) => part.trim())
+      if (parts.some((part) => part.length === 0)) {
+        throw new Error('--sources contains an empty source; use e.g. --sources qoder,trae')
+      }
+      if (parts.includes('all') && parts.length > 1) {
+        throw new Error('"all" must be the only --sources value')
+      }
+      sources = parts
     } else {
       throw new Error(
         `unknown argument "${a}"; usage: ` +
-          'dsh-skills-nexus list [--names | --json] [--filter <query>] [--project | --all] [--project-root <path>]',
+          'dsh-skills-nexus list [--names | --json] [--filter <query>] [--project [--sources <csv|all>] | --all] [--project-root <path>]',
       )
     }
   }
@@ -272,6 +295,15 @@ export function parseListArgs(argv: string[]): ListOptions {
   if (all && project) {
     throw new Error('--all already includes the project scope; do not combine it with --project')
   }
+  if (sources !== undefined && all) {
+    throw new Error('--sources cannot combine with --all; --all is the scope-joined table')
+  }
+  if (sources !== undefined && !project) {
+    throw new Error('--sources requires --project (it discovers project-level platform directories)')
+  }
+  if (sources !== undefined && names) {
+    throw new Error('--sources cannot combine with --names; use --json for the source report')
+  }
   if (projectRoot !== undefined && !project) {
     throw new Error('--project-root requires --project (it would otherwise be silently ignored)')
   }
@@ -283,6 +315,7 @@ export function parseListArgs(argv: string[]): ListOptions {
     project,
     ...(filter === undefined ? {} : { filter }),
     ...(projectRoot === undefined ? {} : { projectRoot }),
+    ...(sources === undefined ? {} : { sources }),
   }
 }
 
@@ -811,8 +844,10 @@ export function parseAdoptArgs(argv: string[]): AdoptOptions {
 /* ------------------------------------------------------------------ */
 
 export interface LinkCLIOptions {
-  /** 来源标识，由位置参数指定。 */
+  /** 来源标识，由位置参数指定；`--from` 模式下为来源 ID。 */
   source: string
+  /** `--from <source>`：项目来源模式；与位置参数目录互斥。 */
+  from?: string
   /** 覆盖当前来源的根目录。 */
   dirOverride?: string
   /** dirOverride 的兼容别名。 */
@@ -843,6 +878,7 @@ export interface LinkCLIOptions {
  */
 export function parseLinkArgs(argv: string[]): LinkCLIOptions {
   const positionals: string[] = []
+  let from: string | undefined
   let dirOverride: string | undefined
   let traeCnDir: string | undefined
   let group: string | undefined
@@ -901,14 +937,44 @@ export function parseLinkArgs(argv: string[]): LinkCLIOptions {
           throw new Error('--project-root requires a path, e.g. --project-root /path/to/project')
         }
         break
+      case '--from': {
+        if (from !== undefined) throw new Error('--from may only be given once')
+        const value = inlineVal ?? argv[++i]
+        if (!value || value.startsWith('--')) {
+          throw new Error('--from requires a project source, e.g. --from qoder')
+        }
+        if (value === 'all') {
+          throw new Error(
+            '--from links one source at a time; "all" is only valid for list --sources',
+          )
+        }
+        from = value
+        break
+      }
       default:
         if (a.startsWith('-')) {
           throw new Error(
             `unknown argument "${a}"; usage: dsh-skills-nexus link <source> [--dry-run] [--group <name>] [--force] [--json]` +
-              ' or: dsh-skills-nexus link --project <dir> [--project-root <path>] [--dry-run] [--json]',
+              ' or: dsh-skills-nexus link --project <dir> | --from <source> [--project-root <path>] [--dry-run] [--json]',
           )
         }
         positionals.push(a)
+    }
+  }
+
+  if (from !== undefined) {
+    if (!project) {
+      throw new Error('--from requires --project (it selects a platform project-level source)')
+    }
+    if (positionals.length > 0) {
+      throw new Error(
+        '--from and a directory positional are mutually exclusive; pass one or the other',
+      )
+    }
+    if (dirOverride !== undefined || traeCnDir !== undefined || group !== undefined || force) {
+      throw new Error(
+        '--from links a platform source: --group, --source-dir, --trae-cn-dir and --force do not apply',
+      )
     }
   }
 
@@ -921,10 +987,10 @@ export function parseLinkArgs(argv: string[]): LinkCLIOptions {
     )
   }
 
-  if (positionals.length === 0) {
+  if (positionals.length === 0 && from === undefined) {
     throw new Error(
       project
-        ? 'missing directory; usage: dsh-skills-nexus link --project <dir> [--dry-run] [--json]'
+        ? 'missing directory or --from; usage: dsh-skills-nexus link --project <dir> | --from <source> [--dry-run] [--json]'
         : 'missing source; usage: dsh-skills-nexus link <source> [--dry-run] [--group <name>] [--force] [--json]',
     )
   }
@@ -936,11 +1002,12 @@ export function parseLinkArgs(argv: string[]): LinkCLIOptions {
   }
 
   return {
-    source: positionals[0]!,
+    source: from ?? positionals[0]!,
     force,
     dryRun,
     json,
     project,
+    ...(from === undefined ? {} : { from }),
     ...(dirOverride === undefined ? {} : { dirOverride }),
     ...(traeCnDir === undefined ? {} : { traeCnDir }),
     ...(group === undefined ? {} : { group }),

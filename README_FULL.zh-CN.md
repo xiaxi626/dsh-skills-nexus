@@ -241,7 +241,9 @@ dsh-skills-nexus link --project <source-dir> --project-root <project-root> --dry
 ```bash
 dsh-skills-nexus link    --project /path/to/my-skill     # 链接一个技能目录
 dsh-skills-nexus link    --project /path/to/collection   # 每个发现的技能一条链接
+dsh-skills-nexus link    --project --from qoder          # 平台项目来源（qoder/trae/shared）
 dsh-skills-nexus list    --project                       # 文件夹技能 + 项目条目（解析名称/描述）
+dsh-skills-nexus list    --project --sources trae,shared # 同时只读发现平台项目来源
 dsh-skills-nexus list    --all                           # 项目 + 全局，overrides/shadowed
 dsh-skills-nexus disable --project my-skill              # 把链接移出扫描根
 dsh-skills-nexus enable  --project my-skill              # 再移回来
@@ -284,10 +286,21 @@ files  my-skill  SKILL.md  —       <description>
   停用项目同名技能后，全局同名技能会重新可见。
 - **冲突。** 已有活动链接会被改指向（`replace`）；已指向同一目录是 `unchanged`；真实
   目录或文件是 `collision`，内容原样保留。
+- **平台项目来源。** `link --project --from <source>` 把编码平台放在项目内的技能
+  （W1：`qoder`/`qoder-cn` → `.qoder/skills`、`trae`/`trae-cn` → `.trae/skills`、
+  `shared` → `.agents/skills`）链进同一个 `.dsh/skills` 根。`list --project --sources
+  <csv|all>` 以只读方式发现它们，并逐来源报告 `ready` / `missing` /
+  `not-a-directory` / `unsafe` / `duplicate`。来源目录永远不被写入：来源根
+  `SKILL.md` 被忽略（该目录按容器处理），扁平 `.md` 只列出、不可链接；已有活链接或
+  悬空链接只有在其规范目标仍位于同一来源内时才会改指向——属于其他来源的链接是
+  `collision`，不是 `replace`。未知来源 ID 是用法错误（退出 2）；来源缺失/不安全
+  退出 1。
 - **机器输出。** `list --project --json` →
   `{ version, projectRoot, folderSkills[], entries[] }`，每个 folder skill / entry 都带解析
-  元数据与 `enabled`/`disabled` 状态；`link --project --json` →
-  `{ version, projectRoot, source, results[], summary }`；`enable|disable --project --json` →
+  元数据与 `enabled`/`disabled` 状态；`--sources` 追加 `sources[]` 与
+  `sourceSkills[]`，不传时报告形状不变；`link --project --json` →
+  `{ version, projectRoot, source, results[], summary }`，`--from` 模式额外带
+  `sourceId`/`sourceAliases`；`enable|disable --project --json` →
   `{ version, projectRoot, results[], summary }`；`remove --project --json` →
   `{ version, results[], summary }`，多一个 `not-a-link` 状态。`--all` 仅人读。
 - **Windows。** 项目链接和全局链接一样是 NTFS junction；UNC 目标会被前置拒绝，因为

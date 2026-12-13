@@ -324,6 +324,14 @@ stderr 附带「Re-run with --yes」引导。报告形状不变，只有退出�
   frontmatter 元数据（不是有效技能时为 `null`）；UI 展示的**名称**来自它，而不是文件
   系统条目名。
 - `projectRoot` 是解析后的绝对项目根。
+- 带 `--sources <csv|all>` 时，同一份报告额外携带 `sources[]`（`id`、`label`、
+  `aliases`、`relativeDir`、`dir`、`present`、`state` ∈ `ready` | `missing` |
+  `not-a-directory` | `unsafe` | `duplicate`，相关时还有 `error`/`duplicateOf`）
+  与 `sourceSkills[]`（`source`、`aliases`、`name`、`target`、`skillFile`、
+  `description`、`valid`、`linkable`、`state` ∈ `available` | `linked` |
+  `disabled` | `collision` | `invalid` | `unsafe` | `unsupported-flat`、
+  `linked`、`disabled`、`linkName`、`conflictWith`）。不传 `--sources` 时这两个
+  键不存在，旧调用方的报告形状保持兼容。
 
 `link --project --json`：
 
@@ -342,6 +350,9 @@ stderr 附带「Re-run with --yes」引导。报告形状不变，只有退出�
 - `status` ∈ `link` | `replace` | `unchanged` | `collision` | `invalid`。
   `collision` 表示该名字已被真实目录/文件占用（原样保留）；`invalid` 表示推导不出
   合法的 DSH 名，或目标不可用（例如 Windows 上的 UNC 路径）。两者都携带 `error`。
+- `--from <source>` 模式下，`source` 是平台来源目录，报告额外带 `sourceId`
+  （规范 ID，例如 `qoder-cn` 会归一为 `qoder`）与 `sourceAliases`。属于其他来源
+  的链接是 `collision` 而不是 `replace`，因此链入一个来源绝不会改指向别的来源。
 - 带 `--dry-run` 时同一份报告描述计划，不写任何东西。
 - `summary.failed` 统计 `collision` / `invalid` / 尝试后失败的项目；非零时退出码
   为 `1`。

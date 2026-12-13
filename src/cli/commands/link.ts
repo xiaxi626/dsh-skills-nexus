@@ -9,7 +9,9 @@ import type { LinkPlan, LinkResult } from '../../external.js'
 import {
   applyProjectLink,
   planProjectLink,
+  planProjectSourceLink,
   projectSourceError,
+  resolveProjectSource,
   summarizeProjectLink,
 } from '../../project.js'
 import { projectSkillsDir } from '../../paths.js'
@@ -47,7 +49,8 @@ export async function link(argv: string[], io: OpsIO = cliIO): Promise<number> {
 
   // Directory-style project link: no source registry, no manifest write, and
   // the links land under <project>/.dsh/skills.
-  if (opts.project) return linkProject(opts, io)
+  if (opts.project && opts.from !== undefined) return linkProjectSource(opts, io)
+  if (opts.project) return linkProjectDir(opts, io)
 
   if (opts.dryRun) {
     // Preview mode: plan only, print what would happen.
@@ -138,7 +141,7 @@ export async function link(argv: string[], io: OpsIO = cliIO): Promise<number> {
  * come from the skill's directory (see `planProjectLink`), because that is what
  * the DSH provider keys a project skill on.
  */
-async function linkProject(opts: LinkCLIOptions, io: OpsIO): Promise<number> {
+async function linkProjectDir(opts: LinkCLIOptions, io: OpsIO): Promise<number> {
   const scope = await resolveProjectScope(opts.projectRoot)
   if ('error' in scope) {
     io.error(`error: ${scope.error}\n`)
@@ -187,6 +190,72 @@ async function linkProject(opts: LinkCLIOptions, io: OpsIO): Promise<number> {
       : `Linked ${summary.linked} skill(s) into ${dest}` +
           `${summary.replaced > 0 ? `, replacing ${summary.replaced}` : ''}:
 `,
+  )
+  for (const result of plan.results) {
+    if (result.status === 'link') io.emit(`  + ${result.name}  →  ${result.target ?? '?'}\n`)
+    else if (result.status === 'replace') io.emit(`  ~ ${result.name}  →  ${result.target ?? '?'}\n`)
+    else if (result.status === 'unchanged') io.emit(`  = ${result.name}  →  ${result.target ?? '?'} (already linked)\n`)
+    else io.error(`  ✗ ${result.name}: ${result.error ?? result.status}\n`)
+  }
+  if (summary.failed > 0) {
+    io.error(`${summary.failed} entr${summary.failed === 1 ? 'y' : 'ies'} could not be linked.\n`)
+    return 1
+  }
+  return 0
+}
+
+/**
+ * `link --project --from <source>`: link every linkable skill of one platform
+ * project source into `<project>/.dsh/skills`.
+ *
+ * The source directory is read-only. Unlike the directory form, an existing
+ * link is only repointed when it already resolves inside this source; links
+ * that belong to another source, real entries and disabled names are
+ * collisions. Unknown source IDs are usage errors (2); a missing, unsafe or
+ * unsupported source directory is an operational failure (1).
+ */
+async function linkProjectSource(opts: LinkCLIOptions, io: OpsIO): Promise<number> {
+  const scope = await resolveProjectScope(opts.projectRoot)
+  if ('error' in scope) {
+    io.error(`error: ${scope.error}\n`)
+    return 1
+  }
+
+  const id = opts.from ?? opts.source
+  const location = await resolveProjectSource(scope.root, id)
+  if ('error' in location) {
+    io.error(`error: ${location.error}\n`)
+    return location.code === 'unknown-source' ? 2 : 1
+  }
+
+  const plan = await planProjectSourceLink(scope.root, location)
+  if (!opts.dryRun) await applyProjectLink(plan, io)
+  const summary = summarizeProjectLink(plan)
+  const dest = projectSkillsDir(scope.root)
+  const label = location.config.id
+
+  if (opts.json) {
+    emitJson(io, {
+      version: 1,
+      projectRoot: scope.root,
+      source: plan.source,
+      sourceId: plan.sourceId ?? label,
+      sourceAliases: plan.sourceAliases ?? [],
+      results: plan.results,
+      summary,
+    })
+    return summary.failed > 0 ? 1 : 0
+  }
+
+  if (plan.results.length === 0) {
+    io.emit(`No skills found under ${label}.\n`)
+    return 0
+  }
+
+  io.emit(
+    `${opts.dryRun ? 'Would link' : 'Linked'} ${summary.linked} skill(s) from ${label} ` +
+      `(${plan.source}) into ${dest}` +
+      `${summary.replaced > 0 ? `, replacing ${summary.replaced}` : ''}:\n`,
   )
   for (const result of plan.results) {
     if (result.status === 'link') io.emit(`  + ${result.name}  →  ${result.target ?? '?'}\n`)

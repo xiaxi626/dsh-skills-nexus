@@ -527,6 +527,52 @@ test('parseListArgs --all is human-only and already covers the project scope', (
   assert.throws(() => parseListArgs(['--all', '--project']), /already includes the project scope/)
 })
 
+test('parseListArgs --sources takes a csv list or all, in both value forms', () => {
+  assert.deepEqual(parseListArgs(['--project', '--sources', 'qoder,trae']).sources, ['qoder', 'trae'])
+  assert.deepEqual(parseListArgs(['--project', '--sources=qoder, shared']).sources, ['qoder', 'shared'])
+  assert.deepEqual(parseListArgs(['--project', '--sources', 'all']).sources, ['all'])
+})
+
+test('parseListArgs --sources validates the value and the scope it applies to', () => {
+  for (const argv of [
+    ['--project', '--sources'],
+    ['--project', '--sources='],
+    ['--project', '--sources', '--json'],
+  ]) {
+    assert.throws(() => parseListArgs(argv), /--sources requires/)
+  }
+  assert.throws(() => parseListArgs(['--project', '--sources', 'qoder,,trae']), /empty source/)
+  assert.throws(() => parseListArgs(['--project', '--sources', 'all,qoder']), /only --sources value/)
+  assert.throws(() => parseListArgs(['--project', '--sources', 'qoder', '--sources', 'trae']), /only be given once/)
+  assert.throws(() => parseListArgs(['--sources', 'qoder']), /requires --project/)
+  assert.throws(() => parseListArgs(['--project', '--names', '--sources', 'qoder']), /cannot combine with --names/)
+  assert.throws(() => parseListArgs(['--all', '--sources', 'qoder']), /cannot combine with --all/)
+})
+
+test('parseLinkArgs --from selects a project source instead of a directory', () => {
+  const opts = parseLinkArgs(['--project', '--from', 'qoder-cn', '--project-root', '/p'])
+  assert.equal(opts.project, true)
+  assert.equal(opts.from, 'qoder-cn')
+  assert.equal(opts.source, 'qoder-cn')
+  assert.equal(opts.projectRoot, '/p')
+  assert.equal(parseLinkArgs(['--from=shared', '--project']).from, 'shared')
+})
+
+test('parseLinkArgs --from validates its value and mutual exclusions', () => {
+  assert.throws(() => parseLinkArgs(['--from']), /--from requires a project source/)
+  assert.throws(() => parseLinkArgs(['--from=']), /--from requires a project source/)
+  assert.throws(() => parseLinkArgs(['--project', '--from', 'qoder', '/skills']), /mutually exclusive/)
+  assert.throws(() => parseLinkArgs(['--from', 'qoder']), /requires --project/)
+  assert.throws(() => parseLinkArgs(['--from', 'qoder', '--from', 'trae', '--project']), /only be given once/)
+  assert.throws(() => parseLinkArgs(['--project', '--from', 'all']), /one source at a time/)
+  for (const flag of ['--group', '--force', '--source-dir', '--trae-cn-dir']) {
+    assert.throws(
+      () => parseLinkArgs([...flagValue(flag), '--project', '--from', 'qoder']),
+      /do not apply/,
+    )
+  }
+})
+
 test('parseLinkArgs --project takes a directory positional', () => {
   const opts = parseLinkArgs(['--project', '/skills'])
   assert.equal(opts.project, true)

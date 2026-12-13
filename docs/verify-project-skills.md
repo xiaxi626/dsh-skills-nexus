@@ -9,6 +9,7 @@ Project scope manages the skills a project carries with it: links under `<projec
 This guide verifies:
 
 - `list --project`, `link --project <dir>`, `remove --project <name>...` and `doctor --project`;
+- `list --project --sources <csv|all>` and `link --project --from <source>` for the settled platform project sources (W1: Qoder, Trae, `.agents`);
 - `enable --project` / `disable --project` for links, and the `--files` variant that moves a real directory between `.dsh/skills` and `.dsh/skills-disabled`;
 - the registered-workspace block: `GET /workspaces/list`, `GET /workspace/skills`, `POST /workspace/toggle`;
 - `list --all`, the human-only joined view with `overrides` / `shadowed` markers;
@@ -55,6 +56,7 @@ Every command should exit 0. To check committed artifact freshness, run `git dif
   node -e "require('node:assert/strict').equal(require('./package.json').name, 'dsh-skills-nexus')"
   node --import tsx --import ./test/register-css.mjs --test \
     test/project.test.ts test/project-files.test.ts \
+    test/project-sources.test.ts \
     test/cli-project.test.ts \
     test/workspaces.test.ts test/workspace-routes.test.ts \
     test/args.test.ts test/api.test.ts test/client-api.test.ts \
@@ -67,15 +69,16 @@ Every command should exit 0. To check committed artifact freshness, run `git dif
 |---|---|
 | `project.test.ts` | `detectProjectRoot` (directory and file `.git`, fallback to cwd); listing (empty root, link, user files, dangling link with recovered target); name derivation for the three layouts and the non-ASCII fallback; `replace` / `unchanged` / `collision` / duplicate-name plans; apply and re-plan; removal refusing real directories; path-traversal rejection; the Windows UNC refusal |
 | `project-files.test.ts` | `setProjectFilesEnabled` / `listProjectFiles`: disable → enable round trip, `already-*` verdicts, `not-found`, path-traversal rejection, the same name tracked independently in both roots, `collision` when the other root is occupied |
-| `cli-project.test.ts` | The process-level chain: cwd root detection, `link --project` → `list --project` → `remove --project`, JSON purity, exit codes, no manifest created, user files refused, dangling `doctor` warning, `list --all`, bad explicit root, registry flags rejected, UNC refused, `--files` moving a real directory while refusing a link |
+| `project-sources.test.ts` | W1 mapping/aliases/dedup; source states `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`; container semantics (`includeRoot:false`); flat `.md`, invalid and escaping skills; `linked` / `disabled` / `collision`; cross-source same-name; source-mode link plans refusing foreign links; a source tree that stays byte-for-byte unchanged |
+| `cli-project.test.ts` | The process-level chain: cwd root detection, `link --project` → `list --project` → `remove --project`, JSON purity, exit codes, no manifest created, user files refused, dangling `doctor` warning, `list --all`, bad explicit root, registry flags rejected, UNC refused, `--files` moving a real directory while refusing a link; `link --project --from` / `list --project --sources` including alias normalization, foreign-link refusal, unknown/missing source exit codes, and the unchanged report when `--sources` is absent |
 | `workspaces.test.ts` | `workspaceRegistryOf` on a missing/odd `ctx`; `listWorkspaces` row normalisation; `resolveWorkspaceTarget` refusing absolute paths, unregistered paths, missing rows and symlinked `.dsh` levels |
 | `workspace-routes.test.ts` | The three routes through a fake request/response: unavailability answers, the `workspace` query, toggle bodies, error status mapping |
-| `args.test.ts` | `--project` / `--project-root` / `--all` / `--files` parsing, the "root requires project" rule, `--files` requiring `--project`, mutual exclusions, project-mode flag/glob refusals |
+| `args.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` parsing, the "root requires project" rule, `--files` requiring `--project`, `--from` requiring `--project`, mutual exclusions, project-mode flag/glob refusals |
 | `api.test.ts` | The four manual-folder routes: root validation, loopback and origin guards, preview vs `202` job, `confirm-required`, toggle, `404 not-found`, `409 not-a-link`/`collision`, `400 invalid-name`, UNC refusal |
 | `client-api.test.ts` | `projectList` URL encoding, `projectLink` preview/job bodies, `projectRemove` confirm flag |
 | `panel-render.test.tsx` | The project section renders its root input and gated form; a `link` row has `remove`, a `user files` row never does; a dangling row shows the `dangling` badge |
 | `panel-workspaces.test.tsx` | The registered-workspace block comes first with an `<hr/>` divider, the manual block and its hint are unchanged, and `WorkspaceSkillRow` offers only a switch (`active dir` / `disabled dir`) |
-| `completions.test.ts` | `--project` / `--project-root` / `--all` / `--files` offered by all four templates; the `--project-root` value is skipped when counting positionals |
+| `completions.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` offered by all four templates; the `--project-root` value is skipped when counting positionals |
 
 ## Isolated CLI walkthrough
 
@@ -180,6 +183,53 @@ filename. To exercise the switch, link a source and run
 `disable --project <name> --json`; assert `.dsh/skills-disabled/<name>` exists
 and the target's `SKILL.md` is untouched, then `enable --project <name>`
 restores the active link.
+
+### Platform project sources (W1)
+
+`link --project --from` reads a platform's project-level skills folder and links
+its bundles into `.dsh/skills`; the source directory is never modified. This
+script exercises Qoder's `<project>/.qoder/skills` with an isolated `DSH_HOME`:
+
+```bash
+(
+  set -e
+  PROJECT="$(pwd)"
+  BASE="${TMPDIR:-/tmp}/nexus-project-sources-verify-$$"
+  if command -v cygpath >/dev/null 2>&1; then BASE="$(cygpath -m "$BASE")"; fi
+  export DSH_HOME="$BASE/home"
+  PROJ="$BASE/proj"
+  SRC="$PROJ/.qoder/skills/qoder-demo"
+  nexus() { node "$PROJECT/lib/cli/index.js" "$@"; }
+
+  rm -rf "$BASE"
+  mkdir -p "$PROJ/.git" "$SRC"
+  printf -- '---\nname: qoder-demo\ndescription: demo\n---\n' > "$SRC/SKILL.md"
+
+  # P1) discovery reports the source and its linkable skill
+  nexus list --project --sources qoder --project-root "$PROJ" --json > "$BASE/sources.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sources[0].state!=="ready"||r.sourceSkills[0].state!=="available"){console.error(r);process.exit(1)}' "$BASE/sources.json"
+  echo 'PASS P1 list --project --sources discovers qoder'
+
+  # P2) --from links the bundle and records the canonical source ID
+  nexus link --project --from qoder-cn --project-root "$PROJ" --json > "$BASE/link.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sourceId!=="qoder"||r.results[0].status!=="link"){console.error(r);process.exit(1)}' "$BASE/link.json"
+  test -d "$PROJ/.dsh/skills/qoder-demo"
+  test -f "$SRC/SKILL.md"
+  echo 'PASS P2 link --project --from links without writing the source'
+
+  # P3) a second discovery now reports the skill as linked
+  nexus list --project --sources qoder --project-root "$PROJ" --json > "$BASE/linked.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sourceSkills[0].state!=="linked"||r.sourceSkills[0].linked!==true){console.error(r);process.exit(1)}' "$BASE/linked.json"
+  echo 'PASS P3 source skill reports linked'
+
+  rm -rf "$BASE"
+  echo 'cleaned'
+)
+```
+
+Expected three `PASS` lines then `cleaned`. A missing source is exit `1`; an
+unknown ID/alias is a usage error (exit `2`). `qoder-cn` resolves to the same
+canonical `qoder` entry, which is why the link report says `sourceId: "qoder"`.
 
 ### Real-directory toggle (`--files`)
 

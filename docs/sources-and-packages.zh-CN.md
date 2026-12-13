@@ -198,6 +198,9 @@ dsh-skills-nexus link windsurf                      # 发现 ~/.codeium/windsurf
 dsh-skills-nexus link zcode                         # 发现 ~/.zcode/skills/ 下的技能
 dsh-skills-nexus link openclaw                      # 发现 ~/.openclaw/skills/ 下的技能
 dsh-skills-nexus link trae --source-dir /path        # 覆盖来源根目录，不是 skills/
+dsh-skills-nexus link --project --from trae          # 链入项目级 .trae/skills 各技能包
+dsh-skills-nexus link --project --from shared        # 项目级 .agents/skills
+dsh-skills-nexus list --project --sources qoder,trae # 只读发现报告
 dsh-skills-nexus remove --group trae --yes           # 卸载链接，保留外部目录
 dsh-skills-nexus remove --group qoder --yes          # 同上，清理全部 qoder 条目
 dsh-skills-nexus link trae-cn --dry-run             # 预览但不创建条目
@@ -240,7 +243,7 @@ dsh-skills-nexus link trae-cn --force               # 冲突时替换已有条�
 
 ### 各来源的项目级技能目录（参考资料）
 
-下表是上述 19 个来源各自在**项目根目录**下约定的技能文件夹，供后续扩展项目技能作用域时参考；当前 `link` 不扫描这些目录。每个平台只列一个敲定路径，平台自身兼容的其他目录不列；`<project>` 指项目根目录。
+下表是上述 19 个来源各自在**项目根目录**下约定的技能文件夹。项目技能作用域目前只发现已敲定的 W1 子集——`qoder`/`qoder-cn`（`<project>/.qoder/skills`）、`trae`/`trae-cn`（`<project>/.trae/skills`）与 `shared`（`<project>/.agents/skills`）——入口是 `list --project --sources` 与 `link --project --from`；其余行仍是参考资料，当前会作为未知项目来源被拒绝。每个平台只列一个敲定路径，平台自身兼容的其他目录不列；`<project>` 指项目根目录。
 
 | 平台（source） | 项目级技能文件夹 | 用户级技能文件夹（对照） |
 |---|---|---|

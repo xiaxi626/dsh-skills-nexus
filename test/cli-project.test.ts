@@ -80,6 +80,18 @@ async function makeSkill(rel: string, name: string): Promise<string> {
   return dir
 }
 
+/** A platform project source bundle: `<project>/<relativeDir>/<name>/SKILL.md`. */
+async function makeProjectSourceSkill(
+  projectDir: string,
+  relativeDir: string,
+  name: string,
+): Promise<string> {
+  const dir = join(projectDir, ...relativeDir.split('/'), name)
+  await mkdir(dir, { recursive: true })
+  await writeFile(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: source demo\n---\n`, 'utf8')
+  return dir
+}
+
 test('list --project detects the project root from cwd', async () => {
   const project = await makeProject('detect')
   const result = await runCli(['list', '--project'], project)
@@ -264,6 +276,139 @@ test('link --project rejects the source-registry flags', async () => {
   const result = await runCli(['link', '--project', source, '--force'], project)
   assert.equal(result.code, 2)
   assert.match(result.stderr, /do not apply/)
+})
+
+test('link --project --from discovers a platform source and links its bundles', async () => {
+  const project = await makeProject('source-chain')
+  const source = await makeProjectSourceSkill(project, '.qoder/skills', 'qoder-skill')
+  const before = await stat(join(source, 'SKILL.md'))
+
+  const linked = await runCli(['link', '--project', '--from', 'qoder-cn', '--json'], project)
+  assert.equal(linked.code, 0, linked.stderr)
+  const report = JSON.parse(linked.stdout) as {
+    projectRoot: string
+    source: string
+    sourceId: string
+    sourceAliases: string[]
+    results: Array<{ name: string; status: string; target: string }>
+    summary: Record<string, number>
+  }
+  assert.equal(report.sourceId, 'qoder')
+  assert.deepEqual(report.sourceAliases, ['qoder-cn'])
+  assert.equal(report.results.length, 1)
+  assert.equal(report.results[0]!.name, 'qoder-skill')
+  assert.equal(report.results[0]!.status, 'link')
+  assert.equal(await realpath(report.results[0]!.target), await realpath(source))
+  assert.equal(report.summary.linked, 1)
+
+  const active = join(project, '.dsh', 'skills', 'qoder-skill')
+  assert.equal(await realpath(active), await realpath(source))
+  // The source tree is read-only; only .dsh was written.
+  assert.equal((await stat(join(source, 'SKILL.md'))).mtimeMs, before.mtimeMs)
+  await assert.rejects(stat(join(home, 'skills-nexus', 'manifest.json')))
+
+  const repeat = await runCli(['link', '--project', '--from', 'qoder', '--json'], project)
+  assert.equal(repeat.code, 0, repeat.stderr)
+  assert.equal((JSON.parse(repeat.stdout) as { summary: Record<string, number> }).summary.unchanged, 1)
+})
+
+test('link --project --from never repoints a link owned by another source', async () => {
+  const project = await makeProject('source-foreign-link')
+  const source = await makeProjectSourceSkill(project, '.qoder/skills', 'same-name')
+  const foreign = await makeSkill('source-foreign-link/foreign', 'same-name')
+  const skills = join(project, '.dsh', 'skills')
+  await mkdir(skills, { recursive: true })
+  await symlink(foreign, join(skills, 'same-name'), 'junction')
+
+  const result = await runCli(['link', '--project', '--from', 'qoder', '--json'], project)
+  assert.equal(result.code, 1)
+  const report = JSON.parse(result.stdout) as {
+    results: Array<{ status: string; error?: string }>
+    summary: Record<string, number>
+  }
+  assert.equal(report.results[0]!.status, 'collision')
+  assert.match(report.results[0]!.error ?? '', /outside this source/)
+  assert.equal(report.summary.failed, 1)
+  // The foreign link still points at the other source.
+  assert.equal(await realpath(join(skills, 'same-name')), await realpath(foreign))
+  assert.equal((await stat(join(source, 'SKILL.md'))).isFile(), true)
+})
+
+test('link --project --from reports unknown and missing sources separately', async () => {
+  const project = await makeProject('source-errors')
+
+  const unknown = await runCli(['link', '--project', '--from', 'codex'], project)
+  assert.equal(unknown.code, 2)
+  assert.match(unknown.stderr, /unknown project source "codex"/)
+
+  const missing = await runCli(['link', '--project', '--from', 'qoder'], project)
+  assert.equal(missing.code, 1)
+  assert.match(missing.stderr, /has no directory/)
+
+  const badUsage = await runCli(['link', '--from', 'qoder'], project)
+  assert.equal(badUsage.code, 2)
+  assert.match(badUsage.stderr, /requires --project/)
+})
+
+test('list --project --sources only adds platform data when asked', async () => {
+  const project = await makeProject('source-list')
+  const source = await makeProjectSourceSkill(project, '.trae/skills', 'trae-skill')
+
+  const plain = await runCli(['list', '--project', '--json'], project)
+  assert.equal(plain.code, 0, plain.stderr)
+  const plainReport = JSON.parse(plain.stdout) as Record<string, unknown>
+  assert.equal('sources' in plainReport, false)
+  assert.equal('sourceSkills' in plainReport, false)
+
+  const withSources = await runCli(
+    ['list', '--project', '--sources', 'trae-cn,shared', '--json'],
+    project,
+  )
+  assert.equal(withSources.code, 0, withSources.stderr)
+  const report = JSON.parse(withSources.stdout) as {
+    sources: Array<{ id: string; state: string; relativeDir: string }>
+    sourceSkills: Array<{
+      source: string
+      name: string
+      state: string
+      target: string
+      linkable: boolean
+    }>
+  }
+  assert.deepEqual(
+    report.sources.map((entry) => [entry.id, entry.state, entry.relativeDir]),
+    [
+      ['trae', 'ready', '.trae/skills'],
+      ['shared', 'missing', '.agents/skills'],
+    ],
+  )
+  assert.equal(report.sourceSkills.length, 1)
+  assert.equal(report.sourceSkills[0]!.source, 'trae')
+  assert.equal(report.sourceSkills[0]!.name, 'trae-skill')
+  assert.equal(report.sourceSkills[0]!.state, 'available')
+  assert.equal(report.sourceSkills[0]!.linkable, true)
+  assert.equal(await realpath(report.sourceSkills[0]!.target), await realpath(source))
+
+  const human = await runCli(['list', '--project', '--sources', 'trae'], project)
+  assert.equal(human.code, 0, human.stderr)
+  assert.match(human.stdout, /Platform sources:/)
+  assert.match(human.stdout, /trae-skill\s+linkable/)
+
+  for (const [argv, message] of [
+    [['list', '--sources', 'qoder'], /requires --project/],
+    [['list', '--project', '--names', '--sources', 'qoder'], /cannot combine with --names/],
+    [['list', '--all', '--sources', 'qoder'], /cannot combine with --all/],
+    [['list', '--project', '--sources', 'all,qoder'], /must be the only/],
+    [['list', '--project', '--sources', 'codex'], /unknown project source/],
+  ] as [string[], RegExp][]) {
+    const result = await runCli(argv, project)
+    assert.equal(result.code, 2, `${argv.join(' ')} should be a usage error`)
+    assert.match(result.stderr, message)
+  }
+
+  const empty = await runCli(['list', '--project', '--sources', 'shared'], project)
+  assert.equal(empty.code, 0, empty.stderr)
+  assert.match(empty.stdout, /not found/)
 })
 
 test('enable/disable --project --files moves a real directory between both roots', async () => {

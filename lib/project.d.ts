@@ -169,6 +169,9 @@ export interface ProjectLinkPlan {
     root: string;
     source: string;
     results: ProjectLinkResult[];
+    /** Set for a platform-source plan (`link --project --from`). */
+    sourceId?: string;
+    sourceAliases?: string[];
 }
 /**
  * Result of moving a **real** (non-link) entry between the active and
@@ -254,6 +257,20 @@ export declare function resolveProjectSource(projectRoot: string, id: string): P
  * the same directory; user content is always `collision`.
  */
 export declare function planProjectLink(root: string, sourceDir: string): Promise<ProjectLinkPlan>;
+/**
+ * Build a link plan for one platform project source.
+ *
+ * Source mode is deliberately stricter than directory mode: an existing link
+ * is only replaceable when its canonical target stays inside this source
+ * directory. A live or dangling link that points anywhere else is a collision,
+ * as is a real entry or a same-named disabled entry — the user's other sources
+ * must never be repointed by linking this one. `planProjectLink`'s directory
+ * mode keeps its historical `replace` behaviour untouched.
+ *
+ * Flat markdown is reported `invalid` rather than linked to the source
+ * directory, because a flat skill has no directory of its own to junction.
+ */
+export declare function planProjectSourceLink(root: string, location: ProjectSourceLocation): Promise<ProjectLinkPlan>;
 /**
  * Execute a plan: create one link per `link`/`replace` result.
  *

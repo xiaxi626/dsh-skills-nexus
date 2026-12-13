@@ -9,6 +9,7 @@
 本指南验证：
 
 - `list --project`、`link --project <dir>`、`remove --project <name>...`、`doctor --project`；
+- 已敲定的平台项目来源（W1：Qoder、Trae、`.agents`）：`list --project --sources <csv|all>` 与 `link --project --from <source>`；
 - `enable --project` / `disable --project`（链接通道），以及用 `--files` 在 `.dsh/skills` 与 `.dsh/skills-disabled` 之间移动真实目录；
 - 已登记工作区块：`GET /workspaces/list`、`GET /workspace/skills`、`POST /workspace/toggle`；
 - `list --all`（仅供人读的双作用域表，带 `overrides` / `shadowed` 标记）；
@@ -55,6 +56,7 @@
   node -e "require('node:assert/strict').equal(require('./package.json').name, 'dsh-skills-nexus')"
   node --import tsx --import ./test/register-css.mjs --test \
     test/project.test.ts test/project-files.test.ts \
+    test/project-sources.test.ts \
     test/cli-project.test.ts \
     test/workspaces.test.ts test/workspace-routes.test.ts \
     test/args.test.ts test/api.test.ts test/client-api.test.ts \
@@ -67,15 +69,16 @@
 |---|---|
 | `project.test.ts` | `detectProjectRoot`（目录型与文件型 `.git`、回退 cwd）；列表（空根、链接、用户文件、可恢复目标的悬空链接）；三种布局的命名与非 ASCII 回退；`replace` / `unchanged` / `collision` / 同名冲突计划；执行后重新计划；删除拒绝真实目录；路径穿越拒绝；Windows UNC 拒绝 |
 | `project-files.test.ts` | `setProjectFilesEnabled` / `listProjectFiles`：disable → enable 往返、`already-*` 语义、`not-found`、路径穿越拒绝、两棵根同名独立可见、另一位置被占用时的 `collision` |
-| `cli-project.test.ts` | 进程级链路：cwd 根检测、`link --project` → `list --project` → `remove --project`、JSON 纯净性、退出码、不产生 manifest、用户文件被拒、悬空 `doctor` 警告、`list --all`、错误显式根、来源式 flag 被拒、UNC 被拒；`--files` 移动真实目录且拒绝链接 |
+| `project-sources.test.ts` | W1 映射/别名/去重；来源状态 `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`；容器语义（`includeRoot:false`）；扁平 `.md`、invalid 与逃逸技能；`linked` / `disabled` / `collision`；跨来源同名；来源模式链接计划拒绝外来链接；来源树哈希逐字节不变 |
+| `cli-project.test.ts` | 进程级链路：cwd 根检测、`link --project` → `list --project` → `remove --project`、JSON 纯净性、退出码、不产生 manifest、用户文件被拒、悬空 `doctor` 警告、`list --all`、错误显式根、来源式 flag 被拒、UNC 被拒；`--files` 移动真实目录且拒绝链接；`link --project --from` / `list --project --sources` 的别名归一、外来链接拒绝、未知/缺失来源退出码，以及不传 `--sources` 时报告形状不变 |
 | `workspaces.test.ts` | `workspaceRegistryOf` 在缺失/畸形 `ctx` 下的行为；`listWorkspaces` 行归一化；`resolveWorkspaceTarget` 拒绝绝对路径、未登记路径、已消失的行与符号链接化的 `.dsh` 层级 |
 | `workspace-routes.test.ts` | 三条路由经假 request/response：不可用分支、`workspace` 查询、toggle 请求体、错误状态映射 |
-| `args.test.ts` | `--project` / `--project-root` / `--all` / `--files` 解析、「root 必须配 project」规则、`--files` 必须配 `--project`、互斥、项目模式下的 flag/通配拒绝 |
+| `args.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` 解析、「root 必须配 project」规则、`--files` 必须配 `--project`、`--from` 必须配 `--project`、互斥、项目模式下的 flag/通配拒绝 |
 | `api.test.ts` | 手填文件夹四条路由：root 校验、loopback 与来源校验、预览与 `202` job、`confirm-required`、`404 not-found`、`409 not-a-link`/`collision`、`400 invalid-name`、UNC 拒绝 |
 | `client-api.test.ts` | `projectList` 的 URL 编码、`projectLink` 预览/job 请求体、`projectRemove` 的 confirm 标志 |
 | `panel-render.test.tsx` | 项目区块渲染 root 输入与受控表单；`link` 行有 `remove`，`user files` 行永远没有；悬空行显示 `dangling` 徽标 |
 | `panel-workspaces.test.tsx` | 已登记工作区块在最前、带 `<hr/>` 分隔；手填区块与提示原文未变；`WorkspaceSkillRow` 只提供开关（`active dir` / `disabled dir`） |
-| `completions.test.ts` | 四个补全模板都提供 `--project` / `--project-root` / `--all` / `--files`；位置计数会跳过 `--project-root` 的值 |
+| `completions.test.ts` | 四个补全模板都提供 `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from`；位置计数会跳过 `--project-root` 的值 |
 
 ## 隔离的 CLI 演练
 
@@ -178,6 +181,52 @@ cleaned
 描述，而不只是文件名。要验证开关，先链接一个来源，再执行
 `disable --project <name> --json`；断言 `.dsh/skills-disabled/<name>` 存在且目标目录的
 `SKILL.md` 原样未动，然后 `enable --project <name>` 应恢复活动链接。
+
+### 平台项目来源（W1）
+
+`link --project --from` 读取平台放在项目内的技能文件夹，把其中各技能包链进
+`.dsh/skills`；来源目录一个字节都不改。下面的脚本用隔离 `DSH_HOME` 演练 Qoder 的
+`<project>/.qoder/skills`：
+
+```bash
+(
+  set -e
+  PROJECT="$(pwd)"
+  BASE="${TMPDIR:-/tmp}/nexus-project-sources-verify-$$"
+  if command -v cygpath >/dev/null 2>&1; then BASE="$(cygpath -m "$BASE")"; fi
+  export DSH_HOME="$BASE/home"
+  PROJ="$BASE/proj"
+  SRC="$PROJ/.qoder/skills/qoder-demo"
+  nexus() { node "$PROJECT/lib/cli/index.js" "$@"; }
+
+  rm -rf "$BASE"
+  mkdir -p "$PROJ/.git" "$SRC"
+  printf -- '---\nname: qoder-demo\ndescription: demo\n---\n' > "$SRC/SKILL.md"
+
+  # P1) 发现报告给出来源与可链接技能
+  nexus list --project --sources qoder --project-root "$PROJ" --json > "$BASE/sources.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sources[0].state!=="ready"||r.sourceSkills[0].state!=="available"){console.error(r);process.exit(1)}' "$BASE/sources.json"
+  echo 'PASS P1 list --project --sources discovers qoder'
+
+  # P2) --from 链入技能包并记录规范来源 ID
+  nexus link --project --from qoder-cn --project-root "$PROJ" --json > "$BASE/link.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sourceId!=="qoder"||r.results[0].status!=="link"){console.error(r);process.exit(1)}' "$BASE/link.json"
+  test -d "$PROJ/.dsh/skills/qoder-demo"
+  test -f "$SRC/SKILL.md"
+  echo 'PASS P2 link --project --from links without writing the source'
+
+  # P3) 再次发现时该技能显示为 linked
+  nexus list --project --sources qoder --project-root "$PROJ" --json > "$BASE/linked.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sourceSkills[0].state!=="linked"||r.sourceSkills[0].linked!==true){console.error(r);process.exit(1)}' "$BASE/linked.json"
+  echo 'PASS P3 source skill reports linked'
+
+  rm -rf "$BASE"
+  echo 'cleaned'
+)
+```
+
+预期三行 `PASS`，最后 `cleaned`。来源缺失退出 `1`；未知 ID/别名是用法错误（退出
+`2`）。`qoder-cn` 归一为规范条目 `qoder`，所以链接报告里是 `sourceId: "qoder"`。
 
 ### 真实目录开关（`--files`）
 

@@ -303,7 +303,9 @@ project (or you want the nearest `.git` ancestor), the short forms work:
 ```bash
 dsh-skills-nexus link    --project /path/to/my-skill     # source directory
 dsh-skills-nexus link    --project /path/to/collection   # one link per discovered skill
+dsh-skills-nexus link    --project --from qoder          # platform project source (qoder/trae/shared)
 dsh-skills-nexus list    --project                       # folder skills + project entries
+dsh-skills-nexus list    --project --sources trae,shared # also discover platform project sources
 dsh-skills-nexus list    --all                           # project + global, overrides/shadowed
 dsh-skills-nexus disable --project my-skill              # move the link out of the scanned root
 dsh-skills-nexus enable  --project my-skill              # move it back
@@ -360,10 +362,23 @@ files  my-skill  SKILL.md  —       <description>
 - **Conflicts.** An existing active link is repointed (`replace`); a link to the
   same directory is `unchanged`; a real directory or file is a `collision` and
   is left byte-for-byte untouched.
+- **Platform project sources.** `link --project --from <source>` links the
+  skills a coding platform keeps inside the project (W1: `qoder`/`qoder-cn` →
+  `.qoder/skills`, `trae`/`trae-cn` → `.trae/skills`, `shared` → `.agents/skills`)
+  into the same `.dsh/skills` root. `list --project --sources <csv|all>`
+  discovers them read-only and reports `ready` / `missing` / `not-a-directory` /
+  `unsafe` / `duplicate` per source. The source directory is never written:
+  a source root `SKILL.md` is ignored (the directory is a container), flat
+  `.md` skills are listed but not linkable, and an existing live or dangling
+  link is only repointed when it already resolves inside that same source —
+  a link owned by another source is a `collision`, not a `replace`. Unknown
+  source IDs are usage errors (exit 2); a missing/unsafe source exits 1.
 - **Machine output.** `list --project --json` →
   `{ version, projectRoot, folderSkills[], entries[] }`, where each entry/ folder
-  skill carries parsed metadata and `enabled`/`disabled` state;
-  `link --project --json` → `{ version, projectRoot, source, results[], summary }`;
+  skill carries parsed metadata and `enabled`/`disabled` state; `--sources` adds
+  `sources[]` and `sourceSkills[]` and leaves the report unchanged when absent;
+  `link --project --json` → `{ version, projectRoot, source, results[], summary }`,
+  plus `sourceId`/`sourceAliases` in `--from` mode;
   `enable|disable --project --json` → `{ version, projectRoot, results[], summary }`;
   `remove --project --json` → `{ version, results[], summary }` with the extra
   `not-a-link` status. `--all` is human-only.

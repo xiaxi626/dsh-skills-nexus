@@ -59,7 +59,7 @@ export const ROUTED_SUBCOMMANDS = [
 export const HELP_TEXT = `dsh-skills-nexus — register any git SKILL.md repo as a DSH skill
 Usage:
   dsh-skills-nexus add    <repo-spec>...              [--name <name>] [--subdir <path>] [--yes] [--json]
-  dsh-skills-nexus list [--names | --json] [--filter <query>] [--project | --all] [--project-root <path>]
+  dsh-skills-nexus list [--names | --json] [--filter <query>] [--project [--sources <csv|all>] | --all] [--project-root <path>]
   dsh-skills-nexus update [name] [--json]   # refresh clones (default: all enabled)
   dsh-skills-nexus rollback <name> [--json] # 恢复最近一次成功的版本变更
   dsh-skills-nexus diff <name> [<ref>] [--stat]
@@ -74,8 +74,8 @@ Usage:
                                             # move a clone to another version
   dsh-skills-nexus link   <source> [--dry-run] [--group <name>] [--force] [--json]
                                             # register external skills (${SUPPORTED_SOURCES.join(', ')})
-  dsh-skills-nexus link   --project <dir> [--project-root <path>] [--dry-run] [--json]
-                                            # link a directory into <project>/.dsh/skills
+  dsh-skills-nexus link   --project <dir> | --from <source> [--project-root <path>] [--dry-run] [--json]
+                                            # link a directory or platform source into <project>/.dsh/skills
   dsh-skills-nexus remove <name-or-pattern>... [--group <path>] [--yes] [--json]
   dsh-skills-nexus remove --project <name>... [--project-root <path>] [--json]
   dsh-skills-nexus enable  <name>... [--group <path>] [--json]
@@ -125,6 +125,12 @@ Options:
   --filter <query>  narrow output to entries whose name, URL or subdir contain the
                     query (case-insensitive substring match). Applies to the default
                     table, --names and --json alike.
+  --sources <csv|all>
+                    (list --project only) also discover platform project sources
+                    (qoder, trae, shared, ...) in one read-only pass. Accepts a
+                    comma-separated list of source IDs/aliases or "all"; requires
+                    --project, is rejected with --names/--all, and keeps source
+                    directories unmodified.
 
   doctor options:
   --json            emit a stable machine-readable report (version 1) on stdout
@@ -199,6 +205,13 @@ Options:
   --project <dir>   directory-style link: discover every skill under <dir> and
                     link each into <project>/.dsh/skills. Rejects --group,
                     --source-dir, --trae-cn-dir and --force.
+  --from <source>   platform-source link: use a known project source ID/alias
+                    (qoder, qoder-cn, trae, trae-cn, shared) instead of a
+                    directory positional, and link its skills into the same
+                    project root. Requires --project and takes one source at a
+                    time; an existing link is only repointed when it already
+                    resolves inside that source, so other sources stay intact.
+                    Missing/unsafe sources exit 1; unknown IDs exit 2.
   --dry-run         preview what would be linked without creating anything
   --group <name>    set the L1 group name (default: the source value)
   --source-dir <d> override the selected source root (not its skills/ subdirectory)

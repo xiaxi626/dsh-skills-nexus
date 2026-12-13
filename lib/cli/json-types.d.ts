@@ -111,6 +111,40 @@ export interface ProjectListJsonReport {
     /** Skills provided by the project folder itself (read-only view). */
     folderSkills: ProjectFolderSkillJson[];
     entries: ProjectListJsonEntry[];
+    /** Present only when the caller asked for platform-source discovery. */
+    sources?: ProjectSourceJson[];
+    sourceSkills?: ProjectSourceSkillJson[];
+}
+/** Health of one platform project-source directory. */
+export type ProjectSourceJsonState = 'ready' | 'missing' | 'not-a-directory' | 'unsafe' | 'duplicate';
+export interface ProjectSourceJson {
+    id: string;
+    label: string;
+    aliases: string[];
+    relativeDir: string;
+    dir: string;
+    present: boolean;
+    state: ProjectSourceJsonState;
+    error?: string;
+    duplicateOf?: string;
+}
+/** One skill offered by a platform project source. */
+export type ProjectSourceSkillJsonState = 'available' | 'linked' | 'disabled' | 'collision' | 'invalid' | 'unsafe' | 'unsupported-flat';
+export interface ProjectSourceSkillJson {
+    source: string;
+    aliases: string[];
+    name: string;
+    target: string | null;
+    skillFile: string;
+    description: string;
+    valid: boolean;
+    linkable: boolean;
+    state: ProjectSourceSkillJsonState;
+    error?: string;
+    linked: boolean;
+    disabled: boolean;
+    linkName: string | null;
+    conflictWith?: string[];
 }
 /**
  * One planned/executed project link. The status keeps the plan's verdict after
@@ -127,6 +161,9 @@ export interface ProjectLinkJsonReport {
     version: 1;
     projectRoot: string;
     source: string;
+    /** Set for a platform-source link (`--from` / HTTP `source`). */
+    sourceId?: string;
+    sourceAliases?: string[];
     results: ProjectLinkJsonResult[];
     summary: {
         linked: number;
