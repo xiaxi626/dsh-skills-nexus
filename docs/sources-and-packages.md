@@ -300,15 +300,16 @@ appears exactly once, as `shared`.
 
 The table below lists the skill folder each of the 19 sources above uses by
 convention under the **project root**. The project skill scope discovers the
-settled W1 + W2 map — W1: `qoder`/`qoder-cn` (`<project>/.qoder/skills`),
+settled W1 + W2 + W3 map — W1: `qoder`/`qoder-cn` (`<project>/.qoder/skills`),
 `trae`/`trae-cn` (`<project>/.trae/skills`) and `shared`
 (`<project>/.agents/skills`); W2: `codebuddy`, `claude-code`, `copilot`,
-`cursor`, `opencode`, `gemini`, `zcode` and `augment` — through
-`list --project --sources` and `link --project --from`. The remaining rows
-(`workbuddy`, `pi`, `codex`, `openclaw`, `kimi-code`, `windsurf`) stay reference
-material and are rejected as unknown project sources for now. One settled path
-is listed per platform — the platform's other compatibility directories are
-omitted; `<project>` is the project root.
+`cursor`, `opencode`, `gemini`, `zcode`, `augment`; W3: `kimi-code`, `pi`,
+`windsurf` — through `list --project --sources` and `link --project --from`.
+The remaining rows (`workbuddy`, `codex`, `openclaw`) stay reference material:
+`workbuddy` awaits a confirmed project path, `codex` shares `.agents/skills`
+with `shared`, and `openclaw` is workspace-level. One settled path is listed
+per platform — the platform's other compatibility directories are omitted;
+`<project>` is the project root.
 
 The same discovery backs the project panel and
 `GET /project/list?sources=<csv|all>` (without the query the old report shape is

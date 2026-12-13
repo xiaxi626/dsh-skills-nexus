@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+**2026-12-13 · Added · W3 项目来源映射（Kimi Code / Pi / Windsurf）**
+
+- **背景**：W1/W2 之后，`kimi-code`、`pi`、`windsurf` 仍是独立项目级目录但未纳入映射；`codex` 的 `.agents/skills` 与 `shared` 重合，`openclaw` 是工作区级，`workbuddy` 仍需确认路径，均不属于本次补齐范围。
+- **变更**：`PROJECT_SOURCE_CONFIGS` 追加 `kimi-code`（`.kimi-code/skills`）、`pi`（`.pi/skills`）、`windsurf`（`.windsurf/skills`）。映射共 16 个 ID（含 `qoder-cn`/`trae-cn` 别名）/ 14 个物理目录；CLI、HTTP 与面板自动继承，无新参数、无新路由。
+- **验证方式**：`test/project-sources.test.ts` 的全表断言扩到 W1/W2/W3；逐来源 fixture 增加 Kimi Code、Pi、Windsurf 的 `missing` → `ready` → 一个 bundle；项目级/用户级路径差异断言补三项；`api.test.ts` 的 `sources=all` 总数同步为 14；`codex`/`workbuddy`/`openclaw` 仍是未知项目来源。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 成对更新。
+
 **2026-12-13 · Fixed · 平台来源链接的大小写折叠与报告一致性**
 
 - **背景**：独立复核发现，在大小写不敏感的文件系统上，派生链接名（小写）可能命中磁盘上的 `MySkill`，而来源模式只按精确名索引，误判为空位后可能删除用户空目录或改指其他来源的链接；跨来源同名预检还会覆盖已 `linked` 的行，同一来源内的重复名在发现与计划之间也不一致。

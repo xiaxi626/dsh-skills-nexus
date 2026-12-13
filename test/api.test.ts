@@ -1861,7 +1861,7 @@ test('project/list discovers platform sources only when ?sources= is given', asy
     sources: Array<{ id: string; state: string; present: boolean; relativeDir: string }>
     sourceSkills: Array<{ source: string; name: string; state: string; linkable: boolean }>
   }>(all)
-  assert.equal(report.sources.length, 11)
+  assert.equal(report.sources.length, 14)
   assert.deepEqual(
     report.sources.slice(0, 3).map((s) => [s.id, s.state]),
     [

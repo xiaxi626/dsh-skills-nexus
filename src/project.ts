@@ -196,6 +196,28 @@ export const PROJECT_SOURCE_CONFIGS: readonly ProjectSourceConfig[] = [
     aliases: [],
     relativeDir: '.augment/skills',
   },
+  // W3: the remaining independent project-level layouts. `codex` stays out
+  // because `.agents/skills` is `shared`; `openclaw` is workspace-level
+  // (`<workspace>/skills`) rather than project-level; `workbuddy` awaits a
+  // confirmed project path.
+  {
+    id: 'kimi-code',
+    label: 'Kimi Code',
+    aliases: [],
+    relativeDir: '.kimi-code/skills',
+  },
+  {
+    id: 'pi',
+    label: 'Pi',
+    aliases: [],
+    relativeDir: '.pi/skills',
+  },
+  {
+    id: 'windsurf',
+    label: 'Windsurf',
+    aliases: [],
+    relativeDir: '.windsurf/skills',
+  },
 ]
 
 /** Health of a platform source directory itself. */

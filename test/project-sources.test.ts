@@ -129,7 +129,7 @@ function skillNamed(
 /* Mapping and selection                                               */
 /* ------------------------------------------------------------------ */
 
-test('W1/W2 mapping is thirteen IDs over eleven physical directories', () => {
+test('W1/W2/W3 mapping is sixteen IDs over fourteen physical directories', () => {
   assert.deepEqual(
     [...project.PROJECT_SOURCE_IDS],
     [
@@ -146,6 +146,9 @@ test('W1/W2 mapping is thirteen IDs over eleven physical directories', () => {
       'gemini',
       'zcode',
       'augment',
+      'kimi-code',
+      'pi',
+      'windsurf',
     ],
   )
   assert.deepEqual(
@@ -162,6 +165,9 @@ test('W1/W2 mapping is thirteen IDs over eleven physical directories', () => {
       '.gemini/skills',
       '.zcode/skills',
       '.augment/skills',
+      '.kimi-code/skills',
+      '.pi/skills',
+      '.windsurf/skills',
     ],
   )
 })
@@ -207,6 +213,9 @@ test('selection accepts aliases, dedupes and keeps mapping order', () => {
       'gemini',
       'zcode',
       'augment',
+      'kimi-code',
+      'pi',
+      'windsurf',
     ],
   )
   assert.deepEqual(
@@ -217,9 +226,9 @@ test('selection accepts aliases, dedupes and keeps mapping order', () => {
 })
 
 test('selection rejects unknown, empty, and mixed all', () => {
-  // `codex` shares `.agents/skills` with `shared`, and `workbuddy` has no
-  // confirmed project path yet — neither may become a project source.
-  for (const id of ['codex', 'workbuddy']) {
+  // `codex` shares `.agents/skills` with `shared`, `openclaw` is
+  // workspace-level, and `workbuddy` has no confirmed project path yet.
+  for (const id of ['codex', 'workbuddy', 'openclaw']) {
     const unknown = selectionError([id])
     assert.match(unknown.error, new RegExp(`unknown project source "${id}"`))
     assert.deepEqual(unknown.valid, [...project.PROJECT_SOURCE_IDS])
@@ -228,8 +237,8 @@ test('selection rejects unknown, empty, and mixed all', () => {
   assert.match(selectionError(['all', 'qoder']).error, /must be the only/)
 })
 
-test('every W2 source discovers its own project directory and one bundle', async () => {
-  const w2 = [
+test('every W2/W3 source discovers its own project directory and one bundle', async () => {
+  const mapped = [
     ['codebuddy', '.codebuddy/skills'],
     ['claude-code', '.claude/skills'],
     ['copilot', '.github/skills'],
@@ -238,10 +247,13 @@ test('every W2 source discovers its own project directory and one bundle', async
     ['gemini', '.gemini/skills'],
     ['zcode', '.zcode/skills'],
     ['augment', '.augment/skills'],
+    ['kimi-code', '.kimi-code/skills'],
+    ['pi', '.pi/skills'],
+    ['windsurf', '.windsurf/skills'],
   ] as const
 
-  for (const [id, relativeDir] of w2) {
-    const root = await makeProject(`w2-${id}`)
+  for (const [id, relativeDir] of mapped) {
+    const root = await makeProject(`mapped-${id}`)
     const missing = await sourceReport(root, [id])
     assert.equal(missing.sources?.[0]?.state, 'missing', id)
     assert.equal(missing.sources?.[0]?.relativeDir, relativeDir, id)
@@ -269,8 +281,20 @@ test('project-level paths do not reuse the user-level roots', () => {
   // user level. The resolver only ever joins under the project root.
   assert.equal(configOf('copilot').relativeDir, '.github/skills')
   assert.equal(configOf('opencode').relativeDir, '.opencode/skills')
+  assert.equal(configOf('kimi-code').relativeDir, '.kimi-code/skills')
+  assert.equal(configOf('pi').relativeDir, '.pi/skills')
+  assert.equal(configOf('windsurf').relativeDir, '.windsurf/skills')
   assert.equal(projectSourceDir(root, configOf('copilot').relativeDir), join(root, '.github', 'skills'))
   assert.equal(projectSourceDir(root, configOf('opencode').relativeDir), join(root, '.opencode', 'skills'))
+  assert.equal(
+    projectSourceDir(root, configOf('kimi-code').relativeDir),
+    join(root, '.kimi-code', 'skills'),
+  )
+  assert.equal(projectSourceDir(root, configOf('pi').relativeDir), join(root, '.pi', 'skills'))
+  assert.equal(
+    projectSourceDir(root, configOf('windsurf').relativeDir),
+    join(root, '.windsurf', 'skills'),
+  )
 })
 
 /* ------------------------------------------------------------------ */

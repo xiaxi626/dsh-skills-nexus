@@ -366,7 +366,8 @@ files  my-skill  SKILL.md  —       <description>
   skills a coding platform keeps inside the project (W1: `qoder`/`qoder-cn` →
   `.qoder/skills`, `trae`/`trae-cn` → `.trae/skills`, `shared` → `.agents/skills`;
   W2: `codebuddy`, `claude-code`, `copilot`, `cursor`, `opencode`, `gemini`,
-  `zcode`, `augment`) into the same `.dsh/skills` root. `list --project --sources <csv|all>`
+  `zcode`, `augment`; W3: `kimi-code`, `pi`, `windsurf`) into the same
+  `.dsh/skills` root. `list --project --sources <csv|all>`
   discovers them read-only and reports `ready` / `missing` / `not-a-directory` /
   `unsafe` / `duplicate` per source. The source directory is never written:
   a source root `SKILL.md` is ignored (the directory is a container), flat
@@ -375,7 +376,7 @@ files  my-skill  SKILL.md  —       <description>
   a link owned by another source is a `collision`, not a `replace`. Unknown
   source IDs are usage errors (exit 2); a missing/unsafe source exits 1.
 - **Panel sources.** Refreshing a project folder also asks for every settled
-  W1/W2 source. The **platform sources** section groups them by source, shows each
+  W1/W2/W3 source. The **platform sources** section groups them by source, shows each
   skill's state (`source skill`, `linked`, `disabled`, `collision`, `invalid`,
   `unsafe`, `flat .md`), and offers **link** on an available row. Linking a row
   links that whole source (every linkable bundle), exactly like
