@@ -303,7 +303,7 @@ project (or you want the nearest `.git` ancestor), the short forms work:
 ```bash
 dsh-skills-nexus link    --project /path/to/my-skill     # source directory
 dsh-skills-nexus link    --project /path/to/collection   # one link per discovered skill
-dsh-skills-nexus link    --project --from qoder          # platform project source (qoder/trae/shared)
+dsh-skills-nexus link    --project --from qoder          # platform project source (IDs: list --sources help)
 dsh-skills-nexus list    --project                       # folder skills + project entries
 dsh-skills-nexus list    --project --sources trae,shared # also discover platform project sources
 dsh-skills-nexus list    --all                           # project + global, overrides/shadowed

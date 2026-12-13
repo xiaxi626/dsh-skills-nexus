@@ -127,11 +127,12 @@ Key design points:
   project-relative directory (W1: `.qoder/skills`, `.trae/skills`,
   `.agents/skills`; W2: `codebuddy`, `claude-code`, `copilot`, `cursor`,
   `opencode`, `gemini`, `zcode`, `augment`), realpath-check the source root and
-  every skill file against the project, and never write inside the source. The source root is a
-  container, so its own `SKILL.md` is ignored; flat `.md` skills are reported
-  but cannot be linked as directories. Source-mode link planning is stricter
-  than directory mode: only a link whose canonical target is already inside
-  the same source may be replaced, so sources never repoint each other. The
+  every skill file against the project, and never write inside the source.
+  The source root is a container, so its own `SKILL.md` is ignored; flat `.md`
+  skills are reported but cannot be linked as directories. Source-mode link
+  planning is stricter than directory mode: only a link whose canonical target
+  is already inside the same source may be replaced, so sources never repoint
+  each other. The
   same planner backs `GET /project/list?sources=` and `POST /project/link
   { source }`; the project panel renders one group per source from that report
   and exposes a **link** action only on an `available` row, so CLI, HTTP and

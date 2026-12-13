@@ -310,7 +310,7 @@ function sourceHeader(source: ProjectSourceInfo): string {
 function sourceSkillState(skill: ProjectSourceSkill): string {
   switch (skill.state) {
     case 'available':
-      return 'linkable'
+      return skill.valid ? 'linkable' : 'linkable (frontmatter invalid)'
     case 'linked':
       return `linked as ${skill.linkName ?? '?'}`
     case 'disabled':

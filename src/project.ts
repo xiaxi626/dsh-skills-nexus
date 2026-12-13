@@ -418,6 +418,39 @@ async function isDangling(target: string | null): Promise<boolean> {
   }
 }
 
+/**
+ * Read one project entry by the exact path a link plan is about to use.
+ *
+ * `listProjectSkills` keys its result by the `readdir` name. Link names are
+ * sanitized to lower case, so on a case-insensitive filesystem a derived name
+ * can address an existing `MySkill` entry while the map only knows `MySkill`.
+ * `linkAt` would then treat the name as free and replace that entry — deleting
+ * an empty user directory or repointing a link owned by another source. This
+ * probe lets the planner and the discovery report ask the filesystem for the
+ * path they actually mean.
+ */
+async function projectEntryAt(
+  root: string,
+  name: string,
+  enabled: boolean,
+): Promise<ProjectSkillEntry | undefined> {
+  const path = join(enabled ? projectSkillsDir(root) : projectDisabledSkillsDir(root), name)
+  if (!(await existsAt(path))) return undefined
+  if (!(await isLinkAt(path))) {
+    return { name, path, kind: 'files', target: null, dangling: false, enabled, skill: null }
+  }
+  const target = (await readLinkEntryTarget(path)) ?? null
+  return {
+    name,
+    path,
+    kind: 'link',
+    target,
+    dangling: await isDangling(target),
+    enabled,
+    skill: null,
+  }
+}
+
 async function isFile(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile()
@@ -778,6 +811,15 @@ async function discoverProjectSourceSkills(
       dir,
     }
 
+    // A UNC project root cannot be a junction target on Windows. The resolver
+    // already refuses it for linking; discovery must not advertise `ready` and
+    // list skills that can never be linked.
+    const unsupported = projectSourceError(dir)
+    if (unsupported !== undefined) {
+      sources.push({ ...base, present: false, state: 'unsafe', error: unsupported })
+      continue
+    }
+
     try {
       await lstat(dir)
     } catch (err) {
@@ -850,10 +892,35 @@ async function discoverProjectSourceSkills(
 
     const parsed = await previewSkills(dir, { includeRoot: false })
     const group: ProjectSourceSkill[] = []
+    const claimed = new Map<string, string>()
     for (const skill of parsed) {
-      group.push(
-        await sourceSkillFromParsed(config, dir, canonicalDir, skill, activeByName, disabledByName),
+      const result = await sourceSkillFromParsed(
+        root,
+        config,
+        dir,
+        canonicalDir,
+        skill,
+        activeByName,
+        disabledByName,
       )
+      // Two bundles in one source can derive the same link name (the planner
+      // rejects the second one); the report must not advertise both as
+      // linkable. Invalid/unsafe/flat rows never claim a name, mirroring the
+      // planner's order.
+      if (
+        result.state !== 'invalid' &&
+        result.state !== 'unsafe' &&
+        result.state !== 'unsupported-flat'
+      ) {
+        const previous = claimed.get(result.name)
+        if (previous !== undefined) {
+          result.state = 'collision'
+          result.error = `another skill in this source already claims "${result.name}" (${previous})`
+        } else {
+          claimed.set(result.name, result.target ?? result.name)
+        }
+      }
+      group.push(result)
     }
     group.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
     sourceSkills.push(...group)
@@ -863,7 +930,10 @@ async function discoverProjectSourceSkills(
   // is reported on both sides; the plan itself still guards same-source twins.
   const byName = new Map<string, ProjectSourceSkill[]>()
   for (const skill of sourceSkills) {
-    if (!skill.linkable) continue
+    // Only rows that are still free participate. A linked/disabled/collision
+    // row already has a verdict from `sourceSkillFromParsed`; overwriting it
+    // would produce `linked: true, state: "collision"`.
+    if (!skill.linkable || skill.state !== 'available') continue
     const list = byName.get(skill.name)
     if (list === undefined) byName.set(skill.name, [skill])
     else list.push(skill)
@@ -884,6 +954,7 @@ async function discoverProjectSourceSkills(
 
 /** Turn one parsed container skill into its source/link state. */
 async function sourceSkillFromParsed(
+  root: string,
   config: ProjectSourceConfig,
   dir: string,
   canonicalDir: string,
@@ -931,27 +1002,34 @@ async function sourceSkillFromParsed(
     return result
   }
 
-  const active = activeByName.get(name)
+  const active =
+    activeByName.get(name) ?? (await projectEntryAt(root, name, true))
   if (active !== undefined) {
-    const exact =
-      active.kind === 'link' &&
-      active.target !== null &&
-      (await safeRealPath(active.target)) === resourceCanonical
+    const activeCanonical =
+      active.kind === 'link' && active.target !== null
+        ? await safeRealPath(active.target)
+        : ''
+    const exact = activeCanonical === resourceCanonical
     if (exact) {
       result.state = 'linked'
       result.linked = true
       result.linkName = active.name
     } else {
       result.state = 'collision'
+      const insideSource =
+        activeCanonical.length > 0 && isPathWithin(canonicalDir, activeCanonical)
       result.error =
         active.kind === 'link'
-          ? `"${active.name}" is already linked to ${active.target ?? 'an unresolvable target'}`
+          ? insideSource
+            ? `"${active.name}" is linked to another bundle in this source; linking this source will repoint it`
+            : `"${active.name}" is already linked to ${active.target ?? 'an unresolvable target'}`
           : `user content already exists at .dsh/skills/${active.name}`
     }
     return result
   }
 
-  const disabled = disabledByName.get(name)
+  const disabled =
+    disabledByName.get(name) ?? (await projectEntryAt(root, name, false))
   if (disabled !== undefined) {
     const exact =
       disabled.kind === 'link' &&
@@ -1177,7 +1255,8 @@ export async function planProjectSourceLink(
     }
     claimed.set(name, target)
 
-    const disabled = disabledByName.get(name)
+    const disabled =
+      disabledByName.get(name) ?? (await projectEntryAt(projectRoot, name, false))
     if (disabled !== undefined) {
       results.push({
         name,
@@ -1188,7 +1267,8 @@ export async function planProjectSourceLink(
       continue
     }
 
-    const active = activeByName.get(name)
+    const active =
+      activeByName.get(name) ?? (await projectEntryAt(projectRoot, name, true))
     if (active === undefined) {
       results.push({ name, target, status: 'link' })
       continue

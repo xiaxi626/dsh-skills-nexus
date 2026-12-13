@@ -4,6 +4,21 @@
 
 ## [Unreleased]
 
+**2026-12-13 · Fixed · 平台来源链接的大小写折叠与报告一致性**
+
+- **背景**：独立复核发现，在大小写不敏感的文件系统上，派生链接名（小写）可能命中磁盘上的 `MySkill`，而来源模式只按精确名索引，误判为空位后可能删除用户空目录或改指其他来源的链接；跨来源同名预检还会覆盖已 `linked` 的行，同一来源内的重复名在发现与计划之间也不一致。
+- **变更**：
+  - `project.ts` 新增 `projectEntryAt`：来源计划器与发现在 map 未命中时，按实际 `.dsh/skills{,-disabled}/<name>` 路径做 `existsAt` / `isLinkAt` / target 探测。大小写折叠的真实内容、外来链接与禁用条目都判 `collision`，不再进入 `link`。
+  - 跨来源同名预检只处理仍为 `available` 的行，`linked` / `disabled` 保留原状态，不再出现 `linked: true, state: "collision"`。
+  - 同一来源内多个 bundle 派生同名时，发现侧与计划器一致：第一个保留，后续标 `collision`。
+  - `paths.projectSourceSkillsDir` 拒绝含反斜杠的伪 POSIX 路径；Windows 上 `a\..\..\b` 不会绕过 `/` 分段检查逃出项目根。
+  - Windows 上 `project/list` 把 UNC 来源直接标为 `unsafe`，与链接模式的 `400 unsupported-source` 一致，避免面板先给出可点击行。
+  - `projectList(root, [])` 与不传来源同义，客户端不再生成空 `sources=` 让服务端返回 400。
+  - 面板对 `valid: false` 的可用行显示 `invalid frontmatter` 警告（不改变 `linkable`），来源行 link 按钮的 `aria-label` 明确作用于整个来源；CLI `available` 状态也会标注 frontmatter 无效。
+  - `link --from` 帮助与 README 示例改为引用完整来源列表，不再只列 W1。
+- **验证方式**：`test/project-sources.test.ts` 增大小写折叠用户内容 / 外来链接（大小写不敏感系统执行，敏感系统跳过）、跨来源已链接行、同来源重复名的发现状态与反斜杠拒绝；`test/client-api.test.ts` 增空来源数组回归。typecheck、test:build、lint、相关测试与完整 `npm test` 通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 同步；来源目录仍只读，写入目标仍只有 `.dsh/skills{,-disabled}`。
+
 **2026-12-13 · Added · W2 项目来源映射**
 
 - **背景**：W1 只覆盖 Qoder、Trae 与 `.agents`；W2 把平台文档已敲定的项目级目录补齐，同时保持来源只读边界不变。

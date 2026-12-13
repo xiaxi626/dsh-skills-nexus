@@ -69,7 +69,7 @@
 |---|---|
 | `project.test.ts` | `detectProjectRoot`（目录型与文件型 `.git`、回退 cwd）；列表（空根、链接、用户文件、可恢复目标的悬空链接）；三种布局的命名与非 ASCII 回退；`replace` / `unchanged` / `collision` / 同名冲突计划；执行后重新计划；删除拒绝真实目录；路径穿越拒绝；Windows UNC 拒绝 |
 | `project-files.test.ts` | `setProjectFilesEnabled` / `listProjectFiles`：disable → enable 往返、`already-*` 语义、`not-found`、路径穿越拒绝、两棵根同名独立可见、另一位置被占用时的 `collision` |
-| `project-sources.test.ts` | W1/W2 映射/别名/去重与逐来源 W2 fixture；来源状态 `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`；容器语义（`includeRoot:false`）；扁平 `.md`、invalid 与逃逸技能；`linked` / `disabled` / `collision`；跨来源同名；来源模式链接计划拒绝外来链接；来源树哈希逐字节不变 |
+| `project-sources.test.ts` | W1/W2 映射/别名/去重与逐来源 W2 fixture；来源状态 `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`；容器语义（`includeRoot:false`）；扁平 `.md`、invalid 与逃逸技能；`linked` / `disabled` / `collision`；跨来源同名；大小写不敏感系统上的折叠条目；来源模式链接计划拒绝外来链接；来源树哈希逐字节不变 |
 | `cli-project.test.ts` | 进程级链路：cwd 根检测、`link --project` → `list --project` → `remove --project`、JSON 纯净性、退出码、不产生 manifest、用户文件被拒、悬空 `doctor` 警告、`list --all`、错误显式根、来源式 flag 被拒、UNC 被拒；`--files` 移动真实目录且拒绝链接；`link --project --from` / `list --project --sources` 的别名归一、外来链接拒绝、未知/缺失来源退出码，以及不传 `--sources` 时报告形状不变 |
 | `workspaces.test.ts` | `workspaceRegistryOf` 在缺失/畸形 `ctx` 下的行为；`listWorkspaces` 行归一化；`resolveWorkspaceTarget` 拒绝绝对路径、未登记路径、已消失的行与符号链接化的 `.dsh` 层级 |
 | `workspace-routes.test.ts` | 三条路由经假 request/response：不可用分支、`workspace` 查询、toggle 请求体、错误状态映射 |

@@ -665,7 +665,11 @@ test('projectList encodes the root into the query string', async () => {
 
 test('projectList adds a source selection to the query string', async () => {
   const report = { projectRoot: '/p', folderSkills: [], entries: [] }
-  const { fetchFn, calls } = fakeFetch([ok(report, 'done'), ok(report, 'done')])
+  const { fetchFn, calls } = fakeFetch([
+    ok(report, 'done'),
+    ok(report, 'done'),
+    ok(report, 'done'),
+  ])
   const api = createApi(fetchFn)
 
   await api.projectList('/p', 'all')
@@ -677,6 +681,10 @@ test('projectList adds a source selection to the query string', async () => {
   await api.projectList('/p', ['qoder', 'trae'])
   const csvUrl = new URL(calls[1]!.input, 'http://nexus.test')
   assert.equal(csvUrl.searchParams.get('sources'), 'qoder,trae')
+
+  // An empty selection is the old request, not a blank `sources=` (400).
+  await api.projectList('/p', [])
+  assert.equal(calls[2]!.input, '/skills-nexus/project/list?root=%2Fp')
 })
 
 test('projectLink posts a preview, then a confirmed job', async () => {

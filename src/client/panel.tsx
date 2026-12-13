@@ -1711,7 +1711,8 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                 <h4 className={css.groupTitle}>platform sources</h4>
                 <p className={css.hint}>
                   read-only discovery of platform project folders — linking never
-                  writes inside the source
+                  writes inside the source, and a row&apos;s link applies to the
+                  whole source
                 </p>
                 {projectSources.map((source) => {
                   const skills =
@@ -2044,10 +2045,22 @@ export function ProjectSourceSkillRow({
     <div className={css.entryHead} title={explanation || undefined}>
       <span className={css.entryName}>{skill.name}</span>
       <Tag tone={tag.tone}>{tag.text}</Tag>
+      {!skill.valid &&
+        (skill.state === 'available' ||
+          skill.state === 'linked' ||
+          skill.state === 'disabled') && (
+          <Tag tone="warning">invalid frontmatter</Tag>
+        )}
       <span className={css.entryMeta}>{meta}</span>
       <span className={css.toolbarSpacer} />
       {skill.state === 'available' && skill.linkable && (
-        <Button type="button" size="sm" onClick={() => onLink(skill)} disabled={busy}>
+        <Button
+          type="button"
+          size="sm"
+          aria-label={`link all available skills from ${skill.source}`}
+          onClick={() => onLink(skill)}
+          disabled={busy}
+        >
           link
         </Button>
       )}

@@ -578,8 +578,10 @@ export function createApi(fetchImpl: ApiFetch = (input, init) => fetch(input, in
       postJson(fetchImpl, '/skills-nexus/link', { source, ...opts, confirm: true }),
     projectList: (root, sources) => {
       // Preserve the historical URL byte-for-byte when no source discovery is
-      // requested; `URLSearchParams` would encode the space as `+`.
-      if (sources === undefined) {
+      // requested; `URLSearchParams` would encode the space as `+`. An empty
+      // array is the same request as no selection (the server rejects a blank
+      // `sources=` value).
+      if (sources === undefined || sources.length === 0) {
         return request(fetchImpl, `/skills-nexus/project/list?root=${encodeURIComponent(root)}`)
       }
       const params = new URLSearchParams({ root })

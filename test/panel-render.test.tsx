@@ -673,6 +673,16 @@ test('a platform source row tags every state and offers link only when available
   assert.match(available, /from qoder/)
   assert.match(available, />link</)
 
+  const invalidFrontmatter = renderToStaticMarkup(
+    <ProjectSourceSkillRow
+      skill={{ ...base, valid: false }}
+      busy={false}
+      onLink={() => {}}
+    />,
+  )
+  assert.match(invalidFrontmatter, /invalid frontmatter/)
+  assert.match(invalidFrontmatter, />link</)
+
   const busy = renderToStaticMarkup(
     <ProjectSourceSkillRow skill={base} busy={true} onLink={() => {}} />,
   )

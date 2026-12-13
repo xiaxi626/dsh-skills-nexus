@@ -241,7 +241,7 @@ dsh-skills-nexus link --project <source-dir> --project-root <project-root> --dry
 ```bash
 dsh-skills-nexus link    --project /path/to/my-skill     # 链接一个技能目录
 dsh-skills-nexus link    --project /path/to/collection   # 每个发现的技能一条链接
-dsh-skills-nexus link    --project --from qoder          # 平台项目来源（qoder/trae/shared）
+dsh-skills-nexus link    --project --from qoder          # 平台项目来源（完整 ID 见 list --sources 帮助）
 dsh-skills-nexus list    --project                       # 文件夹技能 + 项目条目（解析名称/描述）
 dsh-skills-nexus list    --project --sources trae,shared # 同时只读发现平台项目来源
 dsh-skills-nexus list    --all                           # 项目 + 全局，overrides/shadowed
@@ -289,8 +289,8 @@ files  my-skill  SKILL.md  —       <description>
 - **平台项目来源。** `link --project --from <source>` 把编码平台放在项目内的技能
   （W1：`qoder`/`qoder-cn` → `.qoder/skills`、`trae`/`trae-cn` → `.trae/skills`、
   `shared` → `.agents/skills`；W2：`codebuddy`、`claude-code`、`copilot`、`cursor`、
-  `opencode`、`gemini`、`zcode`、`augment`）链进同一个 `.dsh/skills` 根。`list --project --sources
-  <csv|all>` 以只读方式发现它们，并逐来源报告 `ready` / `missing` /
+  `opencode`、`gemini`、`zcode`、`augment`）链进同一个 `.dsh/skills` 根。
+  `list --project --sources <csv|all>` 以只读方式发现它们，并逐来源报告 `ready` / `missing` /
   `not-a-directory` / `unsafe` / `duplicate`。来源目录永远不被写入：来源根
   `SKILL.md` 被忽略（该目录按容器处理），扁平 `.md` 只列出、不可链接；已有活链接或
   悬空链接只有在其规范目标仍位于同一来源内时才会改指向——属于其他来源的链接是

@@ -18,6 +18,7 @@
  */
 
 import { SUPPORTED_SOURCES } from '../external.js'
+import { PROJECT_SOURCE_IDS } from '../project.js'
 import { cliIO } from '../ops-io.js'
 import type { OpsIO } from '../ops-io.js'
 
@@ -206,7 +207,7 @@ Options:
                     link each into <project>/.dsh/skills. Rejects --group,
                     --source-dir, --trae-cn-dir and --force.
   --from <source>   platform-source link: use a known project source ID/alias
-                    (qoder, qoder-cn, trae, trae-cn, shared) instead of a
+                    (${PROJECT_SOURCE_IDS.join(', ')}) instead of a
                     directory positional, and link its skills into the same
                     project root. Requires --project and takes one source at a
                     time; an existing link is only repointed when it already

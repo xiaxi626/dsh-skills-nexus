@@ -86,6 +86,12 @@ export function projectSourceSkillsDir(projectRoot: string, relativeDir: string)
   if (relativeDir.length === 0 || isAbsolute(relativeDir)) {
     throw new Error(`project source directory must be a relative path: "${relativeDir}"`)
   }
+  // The mapping is POSIX-style by contract. A backslash is a separator on
+  // Windows, so `a\..\..\b` would survive the `/` segment check and escape the
+  // project root after `join`. Reject it instead of relying on constants.
+  if (relativeDir.includes('\\')) {
+    throw new Error(`project source directory must use POSIX separators: "${relativeDir}"`)
+  }
   const segments = relativeDir.split('/')
   if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) {
     throw new Error(`project source directory must not contain empty or dot segments: "${relativeDir}"`)

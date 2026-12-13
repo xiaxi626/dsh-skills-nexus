@@ -1740,7 +1740,8 @@ test('project/list answers the entries and validates the root parameter', async 
   assert.equal(errorsOf(invalid).error, 'invalid-root')
 })
 
-test('project/list reads the folder SKILL.md and keeps the entry name too', async () => {  const root = join(home, 'projects', 'api-proj-folder')
+test('project/list reads the folder SKILL.md and keeps the entry name too', async () => {
+  const root = join(home, 'projects', 'api-proj-folder')
   await mkdir(join(root, '.git'), { recursive: true })
   await writeFile(join(root, 'SKILL.md'), skillMd('folder-skill'), 'utf8')
 

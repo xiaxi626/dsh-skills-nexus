@@ -106,6 +106,15 @@ async function sourceReport(
   return project.projectReport(root, { sources: configsOf(raw) })
 }
 
+/** OpsIO for a plan execution whose per-item messages the test does not read. */
+const silentIO = {
+  interactive: false,
+  confirm: async () => false,
+  progress: () => {},
+  emit: () => {},
+  error: () => {},
+}
+
 function skillNamed(
   report: import('../src/project.js').ProjectReport,
   name: string,
@@ -180,6 +189,7 @@ test('relative source directories stay inside the project root', () => {
   for (const bad of ['', '/absolute', 'a//b', 'a/../b', 'a/./b', '..']) {
     assert.throws(() => projectSourceDir(root, bad), /relative path|dot segments/)
   }
+  assert.throws(() => projectSourceDir(root, 'a\\..\\..\\b'), /POSIX separators/)
 })
 
 test('selection accepts aliases, dedupes and keeps mapping order', () => {
@@ -571,6 +581,83 @@ test('source link plan refuses foreign links, real content and disabled entries'
   assert.equal(await realpath(project.projectSkillPath(root, 'foreign-skill')), await realpath(outside))
 })
 
+test('source mode refuses case-folded user content instead of replacing it', async (t) => {
+  const root = await makeProject('source-case-real')
+  const source = await makeSourceDir(root)
+  await writeSkill(source, 'case-skill')
+  const folded = project.projectSkillPath(root, 'CaseSkill')
+  await mkdir(folded, { recursive: true })
+  try {
+    await lstat(project.projectSkillPath(root, 'case-skill'))
+  } catch {
+    t.skip('this filesystem is case-sensitive')
+    return
+  }
+
+  const location = await project.resolveProjectSource(root, 'qoder')
+  assert.ok('config' in location)
+  const plan = await project.planProjectSourceLink(root, location)
+  const result = plan.results.find((entry) => entry.name === 'case-skill')
+  assert.equal(result?.status, 'collision')
+  assert.match(result?.error ?? '', /user content/)
+
+  // The collision is not merely cosmetic: executing the plan must not reach
+  // `linkAt` for this name, which would delete the empty user directory.
+  await project.applyProjectLink(plan, silentIO)
+  assert.equal((await lstat(folded)).isDirectory(), true)
+  assert.equal((await lstat(project.projectSkillPath(root, 'case-skill'))).isDirectory(), true)
+
+  const report = await sourceReport(root)
+  assert.equal(skillNamed(report, 'case-skill').state, 'collision')
+})
+
+test('source mode never repoints a case-folded link owned by another source', async (t) => {
+  const root = await makeProject('source-case-link')
+  const source = await makeSourceDir(root)
+  await writeSkill(source, 'case-link')
+  const outside = await writeSkill(join(base, 'foreign-case'), 'foreign-case')
+  await linkProjectSkill(root, 'CaseLink', outside)
+  try {
+    await lstat(project.projectSkillPath(root, 'case-link'))
+  } catch {
+    t.skip('this filesystem is case-sensitive')
+    return
+  }
+
+  const location = await project.resolveProjectSource(root, 'qoder')
+  assert.ok('config' in location)
+  const plan = await project.planProjectSourceLink(root, location)
+  const result = plan.results.find((entry) => entry.name === 'case-link')
+  assert.equal(result?.status, 'collision')
+  assert.match(result?.error ?? '', /outside this source/)
+
+  await project.applyProjectLink(plan, silentIO)
+  assert.equal(
+    await realpath(project.projectSkillPath(root, 'CaseLink')),
+    await realpath(outside),
+  )
+
+  const report = await sourceReport(root)
+  assert.equal(skillNamed(report, 'case-link').state, 'collision')
+})
+
+test('cross-source same-name keeps a linked row linked instead of collision', async () => {
+  const root = await makeProject('source-cross-linked')
+  const qoder = await makeSourceDir(root, '.qoder/skills')
+  const qoderSkill = await writeSkill(qoder, 'linked-twin')
+  const trae = await makeSourceDir(root, '.trae/skills')
+  await writeSkill(trae, 'linked-twin')
+  await linkProjectSkill(root, 'linked-twin', qoderSkill)
+
+  const report = await sourceReport(root, ['all'])
+  const qoderRow = skillNamed(report, 'linked-twin', 'qoder')
+  const traeRow = skillNamed(report, 'linked-twin', 'trae')
+  assert.equal(qoderRow.state, 'linked')
+  assert.equal(qoderRow.linked, true)
+  assert.equal(qoderRow.error, undefined)
+  assert.equal(traeRow.state, 'collision')
+})
+
 test('source link plan reports flat markdown and duplicate names as unlinkable', async () => {
   const root = await makeProject('source-plan-invalid')
   const source = await makeSourceDir(root)
@@ -595,11 +682,19 @@ test('source link plan reports flat markdown and duplicate names as unlinkable',
   const flat = plan.results.find((result) => result.name === 'flat-skill')
   assert.equal(flat?.status, 'invalid')
   assert.match(flat?.error ?? '', /flat markdown/)
-  const duplicate = plan.results.filter((result) => result.name === 'duplicate-name')
-  assert.equal(duplicate.length, 2)
-  assert.equal(duplicate[0]?.status, 'link')
-  assert.equal(duplicate[1]?.status, 'collision')
-  assert.match(duplicate[1]?.error ?? '', /already claims/)
+  const planned = plan.results.filter((result) => result.name === 'duplicate-name')
+  assert.equal(planned.length, 2)
+  assert.equal(planned[0]?.status, 'link')
+  assert.equal(planned[1]?.status, 'collision')
+  assert.match(planned[1]?.error ?? '', /already claims/)
+
+  const report = await sourceReport(root)
+  const duplicate = report.sourceSkills?.filter((skill) => skill.name === 'duplicate-name')
+  assert.deepEqual(duplicate?.map((skill) => skill.state).sort(), ['available', 'collision'])
+  assert.match(
+    duplicate?.find((skill) => skill.state === 'collision')?.error ?? '',
+    /already claims/,
+  )
 })
 
 test('source link plan ignores a root SKILL.md in the source directory', async () => {
