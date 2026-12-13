@@ -9,7 +9,7 @@ Project scope manages the skills a project carries with it: links under `<projec
 This guide verifies:
 
 - `list --project`, `link --project <dir>`, `remove --project <name>...` and `doctor --project`;
-- `list --project --sources <csv|all>` and `link --project --from <source>` for the settled platform project sources (W1: Qoder, Trae, `.agents`);
+- `list --project --sources <csv|all>` and `link --project --from <source>` for the settled platform project sources (W1: Qoder, Trae, `.agents`; W2: CodeBuddy, Claude Code, Copilot, Cursor, opencode, Gemini, ZCode, Augment);
 - `enable --project` / `disable --project` for links, and the `--files` variant that moves a real directory between `.dsh/skills` and `.dsh/skills-disabled`;
 - the registered-workspace block: `GET /workspaces/list`, `GET /workspace/skills`, `POST /workspace/toggle`;
 - `list --all`, the human-only joined view with `overrides` / `shadowed` markers;
@@ -69,7 +69,7 @@ Every command should exit 0. To check committed artifact freshness, run `git dif
 |---|---|
 | `project.test.ts` | `detectProjectRoot` (directory and file `.git`, fallback to cwd); listing (empty root, link, user files, dangling link with recovered target); name derivation for the three layouts and the non-ASCII fallback; `replace` / `unchanged` / `collision` / duplicate-name plans; apply and re-plan; removal refusing real directories; path-traversal rejection; the Windows UNC refusal |
 | `project-files.test.ts` | `setProjectFilesEnabled` / `listProjectFiles`: disable → enable round trip, `already-*` verdicts, `not-found`, path-traversal rejection, the same name tracked independently in both roots, `collision` when the other root is occupied |
-| `project-sources.test.ts` | W1 mapping/aliases/dedup; source states `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`; container semantics (`includeRoot:false`); flat `.md`, invalid and escaping skills; `linked` / `disabled` / `collision`; cross-source same-name; source-mode link plans refusing foreign links; a source tree that stays byte-for-byte unchanged |
+| `project-sources.test.ts` | W1/W2 mapping/aliases/dedup and the per-source W2 fixture; source states `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`; container semantics (`includeRoot:false`); flat `.md`, invalid and escaping skills; `linked` / `disabled` / `collision`; cross-source same-name; source-mode link plans refusing foreign links; a source tree that stays byte-for-byte unchanged |
 | `cli-project.test.ts` | The process-level chain: cwd root detection, `link --project` → `list --project` → `remove --project`, JSON purity, exit codes, no manifest created, user files refused, dangling `doctor` warning, `list --all`, bad explicit root, registry flags rejected, UNC refused, `--files` moving a real directory while refusing a link; `link --project --from` / `list --project --sources` including alias normalization, foreign-link refusal, unknown/missing source exit codes, and the unchanged report when `--sources` is absent |
 | `workspaces.test.ts` | `workspaceRegistryOf` on a missing/odd `ctx`; `listWorkspaces` row normalisation; `resolveWorkspaceTarget` refusing absolute paths, unregistered paths, missing rows and symlinked `.dsh` levels |
 | `workspace-routes.test.ts` | The three routes through a fake request/response: unavailability answers, the `workspace` query, toggle bodies, error status mapping |
@@ -184,7 +184,7 @@ filename. To exercise the switch, link a source and run
 and the target's `SKILL.md` is untouched, then `enable --project <name>`
 restores the active link.
 
-### Platform project sources (W1): S9–S12, F4–F5
+### Platform project sources (W1/W2): S9–S12, F4–F5
 
 `link --project --from` reads a platform's project-level skills folder and links
 its bundles into `.dsh/skills`; the source directory is never modified.
@@ -216,12 +216,12 @@ and Trae at project level with an isolated `DSH_HOME`:
   QODER_HASH="$(hash_tree "$QODER")"
   TRAE_HASH="$(hash_tree "$TRAE")"
 
-  # S9) discovery is read-only and reports all three W1 sources
+  # S9) discovery is read-only and reports every settled source
   nexus list --project --sources all --project-root "$PROJ" --json > "$BASE/sources.json"
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const q=r.sources.find(s=>s.id==="qoder");if(!q||q.state!=="ready"||r.sources.length!==3){console.error(r);process.exit(1)}if(!r.sourceSkills.some(s=>s.source==="qoder"&&s.name==="qoder-demo"&&s.state==="available")){console.error(r);process.exit(1)}' "$BASE/sources.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const q=r.sources.find(s=>s.id==="qoder");if(!q||q.state!=="ready"||r.sources.length!==11){console.error(r);process.exit(1)}if(!r.sourceSkills.some(s=>s.source==="qoder"&&s.name==="qoder-demo"&&s.state==="available")){console.error(r);process.exit(1)}' "$BASE/sources.json"
   test "$(hash_tree "$QODER")" = "$QODER_HASH"
   test "$(hash_tree "$TRAE")" = "$TRAE_HASH"
-  echo 'PASS S9 list --project --sources discovers W1 read-only'
+  echo 'PASS S9 list --project --sources discovers the W1/W2 map read-only'
 
   # S10) --dry-run writes nothing; the real run links without touching the source
   nexus link --project --from qoder --project-root "$PROJ" --dry-run

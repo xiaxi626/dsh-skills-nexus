@@ -299,13 +299,16 @@ appears exactly once, as `shared`.
 ### Project-level skill directories per source (reference)
 
 The table below lists the skill folder each of the 19 sources above uses by
-convention under the **project root**. The project skill scope currently
-discovers the settled W1 subset — `qoder`/`qoder-cn` (`<project>/.qoder/skills`),
-`trae`/`trae-cn` (`<project>/.trae/skills`) and `shared` (`<project>/.agents/skills`)
-— through `list --project --sources` and `link --project --from`; the other
-rows remain reference material and are rejected as unknown project sources for
-now. One settled path is listed per platform — the platform's other
-compatibility directories are omitted; `<project>` is the project root.
+convention under the **project root**. The project skill scope discovers the
+settled W1 + W2 map — W1: `qoder`/`qoder-cn` (`<project>/.qoder/skills`),
+`trae`/`trae-cn` (`<project>/.trae/skills`) and `shared`
+(`<project>/.agents/skills`); W2: `codebuddy`, `claude-code`, `copilot`,
+`cursor`, `opencode`, `gemini`, `zcode` and `augment` — through
+`list --project --sources` and `link --project --from`. The remaining rows
+(`workbuddy`, `pi`, `codex`, `openclaw`, `kimi-code`, `windsurf`) stay reference
+material and are rejected as unknown project sources for now. One settled path
+is listed per platform — the platform's other compatibility directories are
+omitted; `<project>` is the project root.
 
 The same discovery backs the project panel and
 `GET /project/list?sources=<csv|all>` (without the query the old report shape is

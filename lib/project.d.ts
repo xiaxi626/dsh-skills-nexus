@@ -87,7 +87,7 @@ export interface ProjectSourceConfig {
     /** POSIX-style path relative to the project root. */
     relativeDir: string;
 }
-/** W1 platform sources: 5 IDs over 3 physical project directories. */
+/** Settled project-level platform sources: W1 then W2, in discovery order. */
 export declare const PROJECT_SOURCE_CONFIGS: readonly ProjectSourceConfig[];
 /** Health of a platform source directory itself. */
 export type ProjectSourceState = 'ready' | 'missing' | 'not-a-directory' | 'unsafe' | 'duplicate';

@@ -9,7 +9,7 @@
 本指南验证：
 
 - `list --project`、`link --project <dir>`、`remove --project <name>...`、`doctor --project`；
-- 已敲定的平台项目来源（W1：Qoder、Trae、`.agents`）：`list --project --sources <csv|all>` 与 `link --project --from <source>`；
+- 已敲定的平台项目来源（W1：Qoder、Trae、`.agents`；W2：CodeBuddy、Claude Code、Copilot、Cursor、opencode、Gemini、ZCode、Augment）：`list --project --sources <csv|all>` 与 `link --project --from <source>`；
 - `enable --project` / `disable --project`（链接通道），以及用 `--files` 在 `.dsh/skills` 与 `.dsh/skills-disabled` 之间移动真实目录；
 - 已登记工作区块：`GET /workspaces/list`、`GET /workspace/skills`、`POST /workspace/toggle`；
 - `list --all`（仅供人读的双作用域表，带 `overrides` / `shadowed` 标记）；
@@ -69,7 +69,7 @@
 |---|---|
 | `project.test.ts` | `detectProjectRoot`（目录型与文件型 `.git`、回退 cwd）；列表（空根、链接、用户文件、可恢复目标的悬空链接）；三种布局的命名与非 ASCII 回退；`replace` / `unchanged` / `collision` / 同名冲突计划；执行后重新计划；删除拒绝真实目录；路径穿越拒绝；Windows UNC 拒绝 |
 | `project-files.test.ts` | `setProjectFilesEnabled` / `listProjectFiles`：disable → enable 往返、`already-*` 语义、`not-found`、路径穿越拒绝、两棵根同名独立可见、另一位置被占用时的 `collision` |
-| `project-sources.test.ts` | W1 映射/别名/去重；来源状态 `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`；容器语义（`includeRoot:false`）；扁平 `.md`、invalid 与逃逸技能；`linked` / `disabled` / `collision`；跨来源同名；来源模式链接计划拒绝外来链接；来源树哈希逐字节不变 |
+| `project-sources.test.ts` | W1/W2 映射/别名/去重与逐来源 W2 fixture；来源状态 `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`；容器语义（`includeRoot:false`）；扁平 `.md`、invalid 与逃逸技能；`linked` / `disabled` / `collision`；跨来源同名；来源模式链接计划拒绝外来链接；来源树哈希逐字节不变 |
 | `cli-project.test.ts` | 进程级链路：cwd 根检测、`link --project` → `list --project` → `remove --project`、JSON 纯净性、退出码、不产生 manifest、用户文件被拒、悬空 `doctor` 警告、`list --all`、错误显式根、来源式 flag 被拒、UNC 被拒；`--files` 移动真实目录且拒绝链接；`link --project --from` / `list --project --sources` 的别名归一、外来链接拒绝、未知/缺失来源退出码，以及不传 `--sources` 时报告形状不变 |
 | `workspaces.test.ts` | `workspaceRegistryOf` 在缺失/畸形 `ctx` 下的行为；`listWorkspaces` 行归一化；`resolveWorkspaceTarget` 拒绝绝对路径、未登记路径、已消失的行与符号链接化的 `.dsh` 层级 |
 | `workspace-routes.test.ts` | 三条路由经假 request/response：不可用分支、`workspace` 查询、toggle 请求体、错误状态映射 |
@@ -182,7 +182,7 @@ cleaned
 `disable --project <name> --json`；断言 `.dsh/skills-disabled/<name>` 存在且目标目录的
 `SKILL.md` 原样未动，然后 `enable --project <name>` 应恢复活动链接。
 
-### 平台项目来源（W1）：S9–S12、F4–F5
+### 平台项目来源（W1/W2）：S9–S12、F4–F5
 
 `link --project --from` 读取平台放在项目内的技能文件夹，把其中各技能包链进
 `.dsh/skills`；来源目录一个字节都不改。`list --project --sources` 是它的只读半边。
@@ -213,12 +213,12 @@ cleaned
   QODER_HASH="$(hash_tree "$QODER")"
   TRAE_HASH="$(hash_tree "$TRAE")"
 
-  # S9) 发现是只读的，并报告全部三个 W1 来源
+  # S9) 发现是只读的，并报告全部已敲定来源
   nexus list --project --sources all --project-root "$PROJ" --json > "$BASE/sources.json"
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const q=r.sources.find(s=>s.id==="qoder");if(!q||q.state!=="ready"||r.sources.length!==3){console.error(r);process.exit(1)}if(!r.sourceSkills.some(s=>s.source==="qoder"&&s.name==="qoder-demo"&&s.state==="available")){console.error(r);process.exit(1)}' "$BASE/sources.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const q=r.sources.find(s=>s.id==="qoder");if(!q||q.state!=="ready"||r.sources.length!==11){console.error(r);process.exit(1)}if(!r.sourceSkills.some(s=>s.source==="qoder"&&s.name==="qoder-demo"&&s.state==="available")){console.error(r);process.exit(1)}' "$BASE/sources.json"
   test "$(hash_tree "$QODER")" = "$QODER_HASH"
   test "$(hash_tree "$TRAE")" = "$TRAE_HASH"
-  echo 'PASS S9 list --project --sources discovers W1 read-only'
+  echo 'PASS S9 list --project --sources discovers the W1/W2 map read-only'
 
   # S10) --dry-run 不写；真正执行链入且不碰来源
   nexus link --project --from qoder --project-root "$PROJ" --dry-run

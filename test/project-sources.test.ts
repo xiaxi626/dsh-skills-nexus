@@ -120,14 +120,40 @@ function skillNamed(
 /* Mapping and selection                                               */
 /* ------------------------------------------------------------------ */
 
-test('W1 mapping is five IDs over three physical directories', () => {
+test('W1/W2 mapping is thirteen IDs over eleven physical directories', () => {
   assert.deepEqual(
     [...project.PROJECT_SOURCE_IDS],
-    ['qoder', 'qoder-cn', 'trae', 'trae-cn', 'shared'],
+    [
+      'qoder',
+      'qoder-cn',
+      'trae',
+      'trae-cn',
+      'shared',
+      'codebuddy',
+      'claude-code',
+      'copilot',
+      'cursor',
+      'opencode',
+      'gemini',
+      'zcode',
+      'augment',
+    ],
   )
   assert.deepEqual(
     project.PROJECT_SOURCE_CONFIGS.map((config) => config.relativeDir),
-    ['.qoder/skills', '.trae/skills', '.agents/skills'],
+    [
+      '.qoder/skills',
+      '.trae/skills',
+      '.agents/skills',
+      '.codebuddy/skills',
+      '.claude/skills',
+      '.github/skills',
+      '.cursor/skills',
+      '.opencode/skills',
+      '.gemini/skills',
+      '.zcode/skills',
+      '.augment/skills',
+    ],
   )
 })
 
@@ -159,7 +185,19 @@ test('relative source directories stay inside the project root', () => {
 test('selection accepts aliases, dedupes and keeps mapping order', () => {
   assert.deepEqual(
     configsOf(['all']).map((config) => config.id),
-    ['qoder', 'trae', 'shared'],
+    [
+      'qoder',
+      'trae',
+      'shared',
+      'codebuddy',
+      'claude-code',
+      'copilot',
+      'cursor',
+      'opencode',
+      'gemini',
+      'zcode',
+      'augment',
+    ],
   )
   assert.deepEqual(
     configsOf(['shared', 'qoder-cn', 'qoder', 'qoder']).map((config) => config.id),
@@ -169,11 +207,60 @@ test('selection accepts aliases, dedupes and keeps mapping order', () => {
 })
 
 test('selection rejects unknown, empty, and mixed all', () => {
-  const unknown = selectionError(['codex'])
-  assert.match(unknown.error, /unknown project source "codex"/)
-  assert.deepEqual(unknown.valid, [...project.PROJECT_SOURCE_IDS])
+  // `codex` shares `.agents/skills` with `shared`, and `workbuddy` has no
+  // confirmed project path yet — neither may become a project source.
+  for (const id of ['codex', 'workbuddy']) {
+    const unknown = selectionError([id])
+    assert.match(unknown.error, new RegExp(`unknown project source "${id}"`))
+    assert.deepEqual(unknown.valid, [...project.PROJECT_SOURCE_IDS])
+  }
   assert.match(selectionError([]).error, /no project source/)
   assert.match(selectionError(['all', 'qoder']).error, /must be the only/)
+})
+
+test('every W2 source discovers its own project directory and one bundle', async () => {
+  const w2 = [
+    ['codebuddy', '.codebuddy/skills'],
+    ['claude-code', '.claude/skills'],
+    ['copilot', '.github/skills'],
+    ['cursor', '.cursor/skills'],
+    ['opencode', '.opencode/skills'],
+    ['gemini', '.gemini/skills'],
+    ['zcode', '.zcode/skills'],
+    ['augment', '.augment/skills'],
+  ] as const
+
+  for (const [id, relativeDir] of w2) {
+    const root = await makeProject(`w2-${id}`)
+    const missing = await sourceReport(root, [id])
+    assert.equal(missing.sources?.[0]?.state, 'missing', id)
+    assert.equal(missing.sources?.[0]?.relativeDir, relativeDir, id)
+
+    const source = await makeSourceDir(root, relativeDir)
+    await writeSkill(source, `${id}-skill`)
+    const report = await sourceReport(root, [id])
+    assert.equal(report.sources?.[0]?.state, 'ready', id)
+    assert.equal(report.sources?.[0]?.dir, source, id)
+    const skill = skillNamed(report, `${id}-skill`, id)
+    assert.equal(skill.state, 'available', id)
+    assert.equal(skill.linkable, true, id)
+  }
+})
+
+test('project-level paths do not reuse the user-level roots', () => {
+  const configOf = (id: string): import('../src/project.js').ProjectSourceConfig => {
+    const config = project.PROJECT_SOURCE_CONFIGS.find((candidate) => candidate.id === id)
+    assert.ok(config, `${id} must be mapped`)
+    return config
+  }
+  const root = join(base, 'layout-project')
+  // Copilot and opencode are the two clearest divergences: `.github` and
+  // `.opencode` at project level, `~/.copilot` and `~/.config/opencode` at
+  // user level. The resolver only ever joins under the project root.
+  assert.equal(configOf('copilot').relativeDir, '.github/skills')
+  assert.equal(configOf('opencode').relativeDir, '.opencode/skills')
+  assert.equal(projectSourceDir(root, configOf('copilot').relativeDir), join(root, '.github', 'skills'))
+  assert.equal(projectSourceDir(root, configOf('opencode').relativeDir), join(root, '.opencode', 'skills'))
 })
 
 /* ------------------------------------------------------------------ */
@@ -183,10 +270,8 @@ test('selection rejects unknown, empty, and mixed all', () => {
 test('missing source directories report missing without throwing', async () => {
   const root = await makeProject('missing-sources')
   const report = await sourceReport(root, ['all'])
-  assert.deepEqual(
-    report.sources?.map((source) => source.state),
-    ['missing', 'missing', 'missing'],
-  )
+  assert.equal(report.sources?.length, project.PROJECT_SOURCE_CONFIGS.length)
+  assert.equal(report.sources?.every((source) => source.state === 'missing'), true)
   assert.deepEqual(report.sourceSkills, [])
   assert.equal(report.sources?.every((source) => source.present === false), true)
 })

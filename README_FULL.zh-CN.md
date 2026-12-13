@@ -288,14 +288,15 @@ files  my-skill  SKILL.md  —       <description>
   目录或文件是 `collision`，内容原样保留。
 - **平台项目来源。** `link --project --from <source>` 把编码平台放在项目内的技能
   （W1：`qoder`/`qoder-cn` → `.qoder/skills`、`trae`/`trae-cn` → `.trae/skills`、
-  `shared` → `.agents/skills`）链进同一个 `.dsh/skills` 根。`list --project --sources
+  `shared` → `.agents/skills`；W2：`codebuddy`、`claude-code`、`copilot`、`cursor`、
+  `opencode`、`gemini`、`zcode`、`augment`）链进同一个 `.dsh/skills` 根。`list --project --sources
   <csv|all>` 以只读方式发现它们，并逐来源报告 `ready` / `missing` /
   `not-a-directory` / `unsafe` / `duplicate`。来源目录永远不被写入：来源根
   `SKILL.md` 被忽略（该目录按容器处理），扁平 `.md` 只列出、不可链接；已有活链接或
   悬空链接只有在其规范目标仍位于同一来源内时才会改指向——属于其他来源的链接是
   `collision`，不是 `replace`。未知来源 ID 是用法错误（退出 2）；来源缺失/不安全
   退出 1。
-- **面板来源区。** 刷新项目文件夹时也会请求已敲定的 W1 来源。**platform sources**
+- **面板来源区。** 刷新项目文件夹时也会请求已敲定的 W1/W2 来源。**platform sources**
   区按来源分组，逐行显示 `source skill` / `linked` / `disabled` / `collision` /
   `invalid` / `unsafe` / `flat .md`，可用的行提供 **link**。点一行链接的是该来源的
   全部可链接技能包，等同于 `link --project --from`；启停与删除仍在下面的

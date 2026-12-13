@@ -79,7 +79,7 @@ dsh-skills-nexus link --project /path/to/skill-dir
    └─ no manifest entry, no clone, no copy
 
 dsh-skills-nexus link --project --from qoder
-   └─ map the source ID/alias to <projectRoot>/.qoder/skills (W1 mapping)
+   └─ map the source ID/alias to its settled project directory (W1/W2)
    └─ read-only scan of the source container (root SKILL.md ignored)
    └─ create one symlink per bundle under <projectRoot>/.dsh/skills
    └─ an existing link is only repointed when it already resolves inside that source
@@ -125,8 +125,9 @@ Key design points:
 - **Platform project sources are read-only discovery**: `list --project
   --sources` and `link --project --from` map a source ID/alias to a settled
   project-relative directory (W1: `.qoder/skills`, `.trae/skills`,
-  `.agents/skills`), realpath-check the source root and every skill file
-  against the project, and never write inside the source. The source root is a
+  `.agents/skills`; W2: `codebuddy`, `claude-code`, `copilot`, `cursor`,
+  `opencode`, `gemini`, `zcode`, `augment`), realpath-check the source root and
+  every skill file against the project, and never write inside the source. The source root is a
   container, so its own `SKILL.md` is ignored; flat `.md` skills are reported
   but cannot be linked as directories. Source-mode link planning is stricter
   than directory mode: only a link whose canonical target is already inside

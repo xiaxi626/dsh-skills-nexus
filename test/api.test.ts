@@ -1860,14 +1860,16 @@ test('project/list discovers platform sources only when ?sources= is given', asy
     sources: Array<{ id: string; state: string; present: boolean; relativeDir: string }>
     sourceSkills: Array<{ source: string; name: string; state: string; linkable: boolean }>
   }>(all)
+  assert.equal(report.sources.length, 11)
   assert.deepEqual(
-    report.sources.map((s) => [s.id, s.state]),
+    report.sources.slice(0, 3).map((s) => [s.id, s.state]),
     [
       ['qoder', 'ready'],
       ['trae', 'missing'],
       ['shared', 'missing'],
     ],
   )
+  assert.equal(report.sources.slice(3).every((s) => s.state === 'missing'), true)
   assert.equal(report.sources[0]!.present, true)
   assert.equal(report.sources[0]!.relativeDir, '.qoder/skills')
   assert.deepEqual(

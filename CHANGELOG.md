@@ -4,6 +4,14 @@
 
 ## [Unreleased]
 
+**2026-12-13 · Added · W2 项目来源映射**
+
+- **背景**：W1 只覆盖 Qoder、Trae 与 `.agents`；W2 把平台文档已敲定的项目级目录补齐，同时保持来源只读边界不变。
+- **变更**：`PROJECT_SOURCE_CONFIGS` 追加 `codebuddy`（`.codebuddy/skills`）、`claude-code`（`.claude/skills`）、`copilot`（`.github/skills`）、`cursor`（`.cursor/skills`）、`opencode`（`.opencode/skills`）、`gemini`（`.gemini/skills`）、`zcode`（`.zcode/skills`）、`augment`（`.augment/skills`）。映射共 13 个 ID（含 `qoder-cn`/`trae-cn` 别名）/ 11 个物理目录；CLI、HTTP 与面板自动继承，无新参数、无新路由。
+- **边界**：`codex` 不加入——其项目级 `.agents/skills` 已由 `shared` 唯一承载。`workbuddy` 的项目级字面路径尚未获得官方确认，暂缓映射，不写推测性路径；`list`/`link` 会把这两个 ID 都作为未知来源拒绝。
+- **验证方式**：`test/project-sources.test.ts` 的映射表扩到 W1/W2 全表；逐 W2 来源验证 `missing` → `ready` → 一个 bundle；新增 `copilot`/`opencode` 项目级与用户级路径不同的断言；`codex`/`workbuddy` 仍是未知来源；W1 用例无回归。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 成对更新。
+
 **2026-12-13 · Added · 面板与 HTTP 展示/链接平台项目来源（W1）**
 
 - **背景**：P2 已让 CLI 能按来源链入项目技能，但面板只能看到文件夹自身与 `.dsh`，HTTP 也没有来源查询/链接入口。
