@@ -43,7 +43,7 @@
 import type { ReactElement } from 'react';
 import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives';
 import { matchesQuery } from '../filter.js';
-import type { DoctorReport, Job, ListEntry, NexusApi, ProjectFolderSkill, ProjectFileEntry, ProjectSkillEntry } from './api.js';
+import type { DoctorReport, Job, ListEntry, NexusApi, ProjectFolderSkill, ProjectFileEntry, ProjectSkillEntry, ProjectSourceSkill } from './api.js';
 /** Map route errors to one-line user-readable text (codes are the route contract). */
 export declare function errorText(err: unknown): string;
 /**
@@ -111,6 +111,20 @@ interface ProjectFolderSkillRowProps {
  * yet, and is otherwise read-only. Exported for the static render test.
  */
 export declare function ProjectFolderSkillRow({ skill, busy, onLink, }: ProjectFolderSkillRowProps): ReactElement;
+interface ProjectSourceSkillRowProps {
+    skill: ProjectSourceSkill;
+    busy: boolean;
+    onLink: (skill: ProjectSourceSkill) => void;
+}
+/**
+ * One skill offered by a platform project source. This row is read-only
+ * discovery plus one action: `link` when the skill is available and linkable.
+ * Linked/disabled rows defer enable/remove to the project-skills-root section
+ * below, and every refusal (collision, unsafe, flat markdown) carries its
+ * reason in the meta text and the row title. Exported for the static render
+ * test.
+ */
+export declare function ProjectSourceSkillRow({ skill, busy, onLink, }: ProjectSourceSkillRowProps): ReactElement;
 interface EntryCardProps {
     entry: ListEntry;
     refValue: string;

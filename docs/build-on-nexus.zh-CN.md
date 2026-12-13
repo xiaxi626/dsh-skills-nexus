@@ -332,6 +332,11 @@ stderr 附带「Re-run with --yes」引导。报告形状不变，只有退出�
   `disabled` | `collision` | `invalid` | `unsafe` | `unsupported-flat`、
   `linked`、`disabled`、`linkName`、`conflictWith`）。不传 `--sources` 时这两个
   键不存在，旧调用方的报告形状保持兼容。
+- 项目路由提供同样的形状：`GET /project/list?root=&sources=<csv|all>`（不带
+  `sources` 时保持旧报告）与 `POST /project/link { root, source }`（预览，或带
+  `confirm: true` 的 `project-link` job）。来源模式预览追加
+  `sourceId`/`sourceAliases`；同时给 `dir` 与 `source` 返回
+  `400 ambiguous-target`，确认时没有可链结果返回 `400 no-linkable-skills`。
 
 `link --project --json`：
 

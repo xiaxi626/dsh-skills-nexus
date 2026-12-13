@@ -245,6 +245,12 @@ dsh-skills-nexus link trae-cn --force               # 冲突时替换已有条�
 
 下表是上述 19 个来源各自在**项目根目录**下约定的技能文件夹。项目技能作用域目前只发现已敲定的 W1 子集——`qoder`/`qoder-cn`（`<project>/.qoder/skills`）、`trae`/`trae-cn`（`<project>/.trae/skills`）与 `shared`（`<project>/.agents/skills`）——入口是 `list --project --sources` 与 `link --project --from`；其余行仍是参考资料，当前会作为未知项目来源被拒绝。每个平台只列一个敲定路径，平台自身兼容的其他目录不列；`<project>` 指项目根目录。
 
+同一套发现也支撑项目面板与 `GET /project/list?sources=<csv|all>`（不带查询参数时旧报告
+形状不变）；`POST /project/link { root, source }` 链接单个来源。未知 ID 返回
+`400 invalid-source`，目录缺失返回 `400 no-source`，来源根逃出项目返回
+`400 unsafe-source`；只读报告会把同样的逃逸记为 `sources[].state = "unsafe"`，不会跟随。
+CLI、HTTP 与面板共用同一个计划器，三者的计划不会漂移。
+
 | 平台（source） | 项目级技能文件夹 | 用户级技能文件夹（对照） |
 |---|---|---|
 | `trae-cn` | `<project>/.trae/skills/` | `~/.trae-cn/skills/` |

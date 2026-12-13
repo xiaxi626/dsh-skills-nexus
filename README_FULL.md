@@ -373,6 +373,14 @@ files  my-skill  SKILL.md  —       <description>
   link is only repointed when it already resolves inside that same source —
   a link owned by another source is a `collision`, not a `replace`. Unknown
   source IDs are usage errors (exit 2); a missing/unsafe source exits 1.
+- **Panel sources.** Refreshing a project folder also asks for every settled
+  W1 source. The **platform sources** section groups them by source, shows each
+  skill's state (`source skill`, `linked`, `disabled`, `collision`, `invalid`,
+  `unsafe`, `flat .md`), and offers **link** on an available row. Linking a row
+  links that whole source (every linkable bundle), exactly like
+  `link --project --from`; enable/disable/remove stay in the project-skills-root
+  section below. A missing or unsafe source keeps its one-line reason, and a
+  host that predates source discovery simply hides the section — no error.
 - **Machine output.** `list --project --json` →
   `{ version, projectRoot, folderSkills[], entries[] }`, where each entry/ folder
   skill carries parsed metadata and `enabled`/`disabled` state; `--sources` adds

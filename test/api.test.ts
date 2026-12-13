@@ -1740,8 +1740,7 @@ test('project/list answers the entries and validates the root parameter', async 
   assert.equal(errorsOf(invalid).error, 'invalid-root')
 })
 
-test('project/list reads the folder SKILL.md and keeps the entry name too', async () => {
-  const root = join(home, 'projects', 'api-proj-folder')
+test('project/list reads the folder SKILL.md and keeps the entry name too', async () => {  const root = join(home, 'projects', 'api-proj-folder')
   await mkdir(join(root, '.git'), { recursive: true })
   await writeFile(join(root, 'SKILL.md'), skillMd('folder-skill'), 'utf8')
 
@@ -1822,6 +1821,217 @@ test('project/link validates its fields and the source directory', async () => {
   })
   assert.equal(noSource.status, 400)
   assert.equal(errorsOf(noSource).error, 'no-source')
+})
+
+/** A project with one platform-source bundle under a project-relative folder. */
+async function projectSourceFixture(
+  name: string,
+  relativeDir: string,
+  skillName: string,
+): Promise<{ root: string; source: string }> {
+  const root = join(home, 'projects', name)
+  await mkdir(join(root, '.git'), { recursive: true })
+  const bundle = join(root, ...relativeDir.split('/'), skillName)
+  await mkdir(bundle, { recursive: true })
+  await writeFile(join(bundle, 'SKILL.md'), skillMd(skillName), 'utf8')
+  return { root, source: join(root, ...relativeDir.split('/')) }
+}
+
+test('project/list discovers platform sources only when ?sources= is given', async () => {
+  const { root } = await projectSourceFixture(
+    'api-proj-sources',
+    '.qoder/skills',
+    'qoder-skill',
+  )
+
+  const plain = await call('/skills-nexus/project/list', {
+    url: `/skills-nexus/project/list?root=${encodeURIComponent(root)}`,
+  })
+  assert.equal(plain.status, 200)
+  const plainData = dataOf<{ sources?: unknown; sourceSkills?: unknown }>(plain)
+  assert.equal(plainData.sources, undefined)
+  assert.equal(plainData.sourceSkills, undefined)
+
+  const all = await call('/skills-nexus/project/list', {
+    url: `/skills-nexus/project/list?root=${encodeURIComponent(root)}&sources=all`,
+  })
+  assert.equal(all.status, 200)
+  const report = dataOf<{
+    sources: Array<{ id: string; state: string; present: boolean; relativeDir: string }>
+    sourceSkills: Array<{ source: string; name: string; state: string; linkable: boolean }>
+  }>(all)
+  assert.deepEqual(
+    report.sources.map((s) => [s.id, s.state]),
+    [
+      ['qoder', 'ready'],
+      ['trae', 'missing'],
+      ['shared', 'missing'],
+    ],
+  )
+  assert.equal(report.sources[0]!.present, true)
+  assert.equal(report.sources[0]!.relativeDir, '.qoder/skills')
+  assert.deepEqual(
+    report.sourceSkills.map((s) => [s.source, s.name, s.state]),
+    [['qoder', 'qoder-skill', 'available']],
+  )
+  assert.equal(report.sourceSkills[0]!.linkable, true)
+
+  const alias = await call('/skills-nexus/project/list', {
+    url: `/skills-nexus/project/list?root=${encodeURIComponent(root)}&sources=qoder-cn`,
+  })
+  assert.equal(alias.status, 200)
+  const aliasData = dataOf<{ sources: Array<{ id: string }> }>(alias)
+  assert.deepEqual(aliasData.sources.map((s) => s.id), ['qoder'])
+
+  for (const sources of ['', 'bogus', 'all,qoder', 'qoder,']) {
+    const res = await call('/skills-nexus/project/list', {
+      url:
+        `/skills-nexus/project/list?root=${encodeURIComponent(root)}` +
+        `&sources=${encodeURIComponent(sources)}`,
+    })
+    assert.equal(res.status, 400, JSON.stringify(sources))
+    assert.equal(errorsOf(res).error, 'invalid-source', JSON.stringify(sources))
+  }
+})
+
+test('project/link previews and links a platform source by ID or alias', async () => {
+  const { root } = await projectSourceFixture(
+    'api-proj-source-link',
+    '.qoder/skills',
+    'source-link-skill',
+  )
+  const sourceFile = join(root, '.qoder', 'skills', 'source-link-skill', 'SKILL.md')
+
+  const preview = await call('/skills-nexus/project/link', {
+    method: 'POST',
+    body: JSON.stringify({ root, source: 'qoder-cn' }),
+  })
+  assert.equal(preview.status, 200)
+  const plan = dataOf<{
+    projectRoot: string
+    source: string
+    sourceId: string
+    sourceAliases: string[]
+    results: Array<{ name: string; status: string }>
+  }>(preview)
+  assert.equal(plan.sourceId, 'qoder')
+  assert.deepEqual(plan.sourceAliases, ['qoder-cn'])
+  assert.equal(resolve(plan.source), resolve(join(root, '.qoder', 'skills')))
+  assert.deepEqual(
+    plan.results.map((r) => [r.name, r.status]),
+    [['source-link-skill', 'link']],
+  )
+  assert.equal(await exists(projectSkillsPath(root, 'source-link-skill')), false)
+
+  const accepted = await call('/skills-nexus/project/link', {
+    method: 'POST',
+    body: JSON.stringify({ root, source: 'qoder', confirm: true }),
+  })
+  assert.equal(accepted.status, 202)
+  const job = await waitForJob(dataOf<{ jobId: string }>(accepted).jobId)
+  assert.equal(job.status, 'done')
+  assert.equal(job.kind, 'project-link')
+  assert.equal(await exists(projectSkillsPath(root, 'source-link-skill')), true)
+  assert.equal(await exists(sourceFile), true)
+
+  await link.unlinkAt(projectSkillsPath(root, 'source-link-skill'))
+})
+
+test('project/link source mode validates the target, the ID and the plan', async () => {
+  const { root } = await projectSourceFixture(
+    'api-proj-source-bad',
+    '.qoder/skills',
+    'fixed-skill',
+  )
+
+  const ambiguous = await call('/skills-nexus/project/link', {
+    method: 'POST',
+    body: JSON.stringify({ root, dir: root, source: 'qoder' }),
+  })
+  assert.equal(ambiguous.status, 400)
+  assert.equal(errorsOf(ambiguous).error, 'ambiguous-target')
+
+  const neither = await call('/skills-nexus/project/link', {
+    method: 'POST',
+    body: JSON.stringify({ root }),
+  })
+  assert.equal(neither.status, 400)
+  assert.equal(errorsOf(neither).error, 'missing-field')
+
+  for (const source of ['all', 'bogus']) {
+    const res = await call('/skills-nexus/project/link', {
+      method: 'POST',
+      body: JSON.stringify({ root, source }),
+    })
+    assert.equal(res.status, 400, source)
+    assert.equal(errorsOf(res).error, 'invalid-source', source)
+  }
+
+  const missing = await call('/skills-nexus/project/link', {
+    method: 'POST',
+    body: JSON.stringify({ root, source: 'trae' }),
+  })
+  assert.equal(missing.status, 400)
+  assert.equal(errorsOf(missing).error, 'no-source')
+
+  const emptyRoot = join(home, 'projects', 'api-proj-source-empty')
+  await mkdir(join(emptyRoot, '.qoder', 'skills'), { recursive: true })
+  const emptyPreview = await call('/skills-nexus/project/link', {
+    method: 'POST',
+    body: JSON.stringify({ root: emptyRoot, source: 'qoder' }),
+  })
+  assert.equal(emptyPreview.status, 200)
+  assert.deepEqual(dataOf<{ results: unknown[] }>(emptyPreview).results, [])
+
+  const empty = await call('/skills-nexus/project/link', {
+    method: 'POST',
+    body: JSON.stringify({ root: emptyRoot, source: 'qoder', confirm: true }),
+  })
+  assert.equal(empty.status, 400)
+  assert.equal(errorsOf(empty).error, 'no-linkable-skills')
+
+  const flatRoot = join(home, 'projects', 'api-proj-source-flat')
+  await mkdir(join(flatRoot, '.qoder', 'skills'), { recursive: true })
+  await writeFile(join(flatRoot, '.qoder', 'skills', 'flat.md'), skillMd('flat-skill'), 'utf8')
+  const flat = await call('/skills-nexus/project/link', {
+    method: 'POST',
+    body: JSON.stringify({ root: flatRoot, source: 'qoder', confirm: true }),
+  })
+  assert.equal(flat.status, 400)
+  assert.equal(errorsOf(flat).error, 'no-linkable-skills')
+})
+
+test('project/link refuses a source directory that escapes the project', async (t) => {
+  const root = join(home, 'projects', 'api-proj-source-unsafe')
+  await mkdir(join(root, '.git'), { recursive: true })
+  const outside = join(home, 'outside-source')
+  const bundle = join(outside, 'escape-skill')
+  await mkdir(bundle, { recursive: true })
+  await writeFile(join(bundle, 'SKILL.md'), skillMd('escape-skill'), 'utf8')
+  await mkdir(join(root, '.qoder'), { recursive: true })
+  try {
+    await link.linkAt(join(root, '.qoder', 'skills'), outside)
+  } catch (err) {
+    t.skip(`cannot create a source link on this platform: ${String(err)}`)
+    return
+  }
+
+  const listed = await call('/skills-nexus/project/list', {
+    url:
+      `/skills-nexus/project/list?root=${encodeURIComponent(root)}` +
+      '&sources=qoder',
+  })
+  assert.equal(listed.status, 200)
+  const report = dataOf<{ sources: Array<{ state: string; present: boolean }> }>(listed)
+  assert.equal(report.sources[0]!.state, 'unsafe')
+  assert.equal(report.sources[0]!.present, true)
+
+  const res = await call('/skills-nexus/project/link', {
+    method: 'POST',
+    body: JSON.stringify({ root, source: 'qoder' }),
+  })
+  assert.equal(res.status, 400)
+  assert.equal(errorsOf(res).error, 'unsafe-source')
 })
 
 test('project/link refuses a UNC source on Windows with 400 unsupported-source', async (t) => {

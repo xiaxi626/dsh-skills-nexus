@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+**2026-12-13 · Added · 面板与 HTTP 展示/链接平台项目来源（W1）**
+
+- **背景**：P2 已让 CLI 能按来源链入项目技能，但面板只能看到文件夹自身与 `.dsh`，HTTP 也没有来源查询/链接入口。
+- **变更**：
+  - `GET /skills-nexus/project/list` 新增可选 `sources=<csv|all>`：不带时报告形状逐字节不变；带时追加 `sources[]`/`sourceSkills[]`。空值、未知 ID、`all,qoder` 返回 400 `invalid-source`；只读发现失败保持 200，以 `sources[].state` 呈现。
+  - `POST /skills-nexus/project/link` 接受 `{ root, source }`：`dir`/`source` 同时出现返回 400 `ambiguous-target`，都不给返回 400 `missing-field`；未知 ID 400 `invalid-source`、缺失 400 `no-source`、逃逸 400 `unsafe-source`、UNC 400 `unsupported-source`。预览追加 `sourceId`/`sourceAliases`；确认时若没有任何 `link`/`replace`/`unchanged` 结果则 400 `no-linkable-skills`；job key 为 `root+source:<id>`，仍复用 `project-link`。
+  - `src/client/api.ts` 增加 `ProjectSourceInfo`/`ProjectSourceSkill` 类型与 `projectList(root, sources?)`、`projectSourceLink(root, source, confirm?)`；不传来源选择时 `projectList` 的 URL 逐字节保持旧形状。
+  - 面板项目页新增 **platform sources** 区：按来源分组、逐技能显示 `source skill`/`linked`/`disabled`/`collision`/`invalid`/`unsafe`/`flat .md`，仅 `available` 行提供 **link**；点一行链接整个来源，启停/删除仍在 project skills root 区。改根或刷新失败会清空来源状态，旧宿主缺少字段时整区隐藏。
+- **验证方式**：`test/api.test.ts` 增来源查询/链接/错误码/无结果确认；`test/client-api.test.ts` 增查询串与请求体；`test/panel-render.test.tsx` 增 `ProjectSourceSkillRow` 状态矩阵。typecheck、lint 与相关测试通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md`、`docs/build-on-nexus.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 成对更新。
+- **不做**：W2 映射与 workbuddy 查证留待 P4。
+
 **2026-12-13 · Added · CLI 链接平台项目来源（W1）**
 
 - **背景**：P1 已能从项目内发现 Qoder、Trae、`.agents` 的项目级技能，但 CLI 只能手输来源目录，也没有办法按来源 ID 预览或链接；项目报告里的来源数据只能从库函数拿到。

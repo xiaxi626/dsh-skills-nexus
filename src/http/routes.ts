@@ -97,13 +97,22 @@ import type { AdoptErrorCode } from '../adopt.js'
 import { LinkError, planLinkLocal, linkLocal } from '../external.js'
 import type { LinkErrorCode, LinkOptions } from '../external.js'
 import {
+  PROJECT_SOURCE_IDS,
   applyProjectLink,
   planProjectLink,
+  planProjectSourceLink,
   projectReport,
   projectSourceError,
   removeProjectLink,
+  resolveProjectSource,
+  resolveProjectSourceSelection,
   setProjectLinkEnabled,
   summarizeProjectLink,
+} from '../project.js'
+import type {
+  ProjectLinkPlan,
+  ProjectSourceConfig,
+  ProjectSourceResolutionError,
 } from '../project.js'
 import { createJob, getJob, requestCancel, runJob } from './jobs.js'
 import type { JobKind } from './jobs.js'
@@ -1038,57 +1047,166 @@ function projectGuard(req: RouteRequest, res: RouteResponse, method: 'GET' | 'PO
   return true
 }
 
-/** GET /skills-nexus/project/list?root= → `{ projectRoot, folderSkills, entries }`. */
-async function projectListRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
-  if (!projectGuard(req, res, 'GET')) return
-  const root = await projectRootOf(queryOf(req).get('root') ?? undefined)
-  sendData(res, await projectReport(root), 'done')
+/**
+ * Split a `?sources=` CSV value. Blank entries are caller errors rather than
+ * silent skips, so `sources=` and `sources=qoder,` both answer 400.
+ */
+function projectSourceSelection(
+  raw: string,
+): { configs: ProjectSourceConfig[] } | { error: string } {
+  const ids = raw.split(',').map((part) => part.trim())
+  if (ids.some((id) => id.length === 0)) {
+    return { error: `empty project source in "${raw}"` }
+  }
+  return resolveProjectSourceSelection(ids)
+}
+
+/** Map one source-resolution failure to the project routes' 400 dialect. */
+function projectSourceHttpError(
+  id: string,
+  failure: ProjectSourceResolutionError,
+): HttpError {
+  switch (failure.code) {
+    case 'unknown-source':
+      return new HttpError(400, 'invalid-source', {
+        message: failure.error,
+        valid: [...PROJECT_SOURCE_IDS],
+      })
+    case 'missing':
+    case 'not-a-directory':
+      return new HttpError(400, 'no-source', { source: id, message: failure.error })
+    case 'unsafe':
+      return new HttpError(400, 'unsafe-source', { source: id, message: failure.error })
+    case 'unsupported-source':
+      return new HttpError(400, 'unsupported-source', { source: id, message: failure.error })
+  }
 }
 
 /**
- * POST /skills-nexus/project/link — `{ root, dir, confirm? }`.
+ * GET /skills-nexus/project/list?root=[&sources=<csv|all>] →
+ * `{ projectRoot, folderSkills, entries }`, plus `sources` / `sourceSkills`
+ * when platform-source discovery was requested.
+ */
+async function projectListRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
+  if (!projectGuard(req, res, 'GET')) return
+  const query = queryOf(req)
+  const root = await projectRootOf(query.get('root') ?? undefined)
+  const raw = query.get('sources')
+  if (raw === null) {
+    sendData(res, await projectReport(root), 'done')
+    return
+  }
+  const selection = projectSourceSelection(raw)
+  if ('error' in selection) {
+    throw new HttpError(400, 'invalid-source', {
+      message: selection.error,
+      valid: [...PROJECT_SOURCE_IDS],
+    })
+  }
+  sendData(res, await projectReport(root, { sources: selection.configs }), 'done')
+}
+
+/**
+ * POST /skills-nexus/project/link — `{ root, dir, confirm? }` or
+ * `{ root, source, confirm? }`.
  *
  * Without `confirm` this is the synchronous preview: the plan the panel shows
  * before the user commits. With `confirm` the same plan runs as a job, since a
- * collection directory may yield many links and the panel needs pollable
- * progress — the same two-shape contract as `/import` and `/link`.
+ * collection directory or a platform source may yield many links and the panel
+ * needs pollable progress — the same two-shape contract as `/import` and
+ * `/link`.
  */
 async function projectLinkRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
   if (!projectGuard(req, res, 'POST')) return
   const body = await readJson(req)
   const root = await projectRootOf(strField(body, 'root'))
   const dir = strField(body, 'dir')
-  if (dir === undefined) throw new HttpError(400, 'missing-field', { field: 'dir' })
-
-  const source = resolve(dir)
-  const unsupported = projectSourceError(source)
-  if (unsupported !== undefined) {
-    throw new HttpError(400, 'unsupported-source', { dir: source, message: unsupported })
+  const sourceId = strField(body, 'source')
+  if (dir !== undefined && sourceId !== undefined) {
+    throw new HttpError(400, 'ambiguous-target', { fields: ['dir', 'source'] })
   }
-  let isDir = false
-  try {
-    isDir = (await stat(source)).isDirectory()
-  } catch {
-    isDir = false
+  if (dir === undefined && sourceId === undefined) {
+    throw new HttpError(400, 'missing-field', { field: 'dir or source' })
   }
-  if (!isDir) throw new HttpError(400, 'no-source', { dir: source })
 
-  const plan = await planProjectLink(root, source)
+  let plan: ProjectLinkPlan
+  let sourceDir: string
+  let canonicalSourceId: string | undefined
+  let sourceAliases: string[] | undefined
+  if (sourceId !== undefined) {
+    const location = await resolveProjectSource(root, sourceId)
+    if ('error' in location) throw projectSourceHttpError(sourceId, location)
+    plan = await planProjectSourceLink(root, location)
+    sourceDir = location.dir
+    canonicalSourceId = location.config.id
+    sourceAliases = [...location.config.aliases]
+  } else {
+    if (dir === undefined) {
+      throw new HttpError(400, 'missing-field', { field: 'dir or source' })
+    }
+    sourceDir = resolve(dir)
+    const unsupported = projectSourceError(sourceDir)
+    if (unsupported !== undefined) {
+      throw new HttpError(400, 'unsupported-source', { dir: sourceDir, message: unsupported })
+    }
+    let isDir = false
+    try {
+      isDir = (await stat(sourceDir)).isDirectory()
+    } catch {
+      isDir = false
+    }
+    if (!isDir) throw new HttpError(400, 'no-source', { dir: sourceDir })
+    plan = await planProjectLink(root, sourceDir)
+  }
+
   if (boolField(body, 'confirm') !== true) {
-    sendData(res, { projectRoot: root, source, results: plan.results }, 'done')
+    sendData(
+      res,
+      {
+        projectRoot: root,
+        source: plan.source,
+        results: plan.results,
+        ...(canonicalSourceId === undefined
+          ? {}
+          : { sourceId: canonicalSourceId, sourceAliases: sourceAliases ?? [] }),
+      },
+      'done',
+    )
     return
+  }
+
+  // A source with no linkable outcome would start a job that can only fail or
+  // do nothing; answering the reason synchronously is the honest shape.
+  if (
+    canonicalSourceId !== undefined &&
+    !plan.results.some(
+      (result) =>
+        result.status === 'link' || result.status === 'replace' || result.status === 'unchanged',
+    )
+  ) {
+    throw new HttpError(400, 'no-linkable-skills', {
+      sourceId: canonicalSourceId,
+      source: plan.source,
+      results: plan.results,
+    })
   }
 
   requireConfirm(
     res,
     body,
-    `Link ${plan.results.length} skill(s) from "${source}" into the project skills directory?`,
+    canonicalSourceId === undefined
+      ? `Link ${plan.results.length} skill(s) from "${sourceDir}" into the project skills directory?`
+      : `Link ${plan.results.length} skill(s) from the ${canonicalSourceId} source into the project skills directory?`,
   )
-  await accept(res, 'project-link', `${root}+${source}`, async (io) => {
+  const key =
+    canonicalSourceId === undefined ? `${root}+${sourceDir}` : `${root}+source:${canonicalSourceId}`
+  await accept(res, 'project-link', key, async (io) => {
     await applyProjectLink(plan, io)
     const summary = summarizeProjectLink(plan)
+    const origin =
+      canonicalSourceId === undefined ? '' : ` from the ${canonicalSourceId} source`
     io.emit(
-      `Linked ${summary.linked} skill(s) into ${root}/.dsh/skills ` +
+      `Linked ${summary.linked} skill(s)${origin} into ${root}/.dsh/skills ` +
         `(${summary.replaced} replaced, ${summary.failed} failed)\n`,
     )
     for (const result of plan.results) {

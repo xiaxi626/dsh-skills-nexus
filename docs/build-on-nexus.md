@@ -377,6 +377,13 @@ has its own four report shapes instead of reusing `list --json` /
   `unsafe` | `unsupported-flat`, `linked`, `disabled`, `linkName`,
   `conflictWith`). Without `--sources` both keys are absent, so the old shape
   stays byte-compatible for existing consumers.
+- The project routes serve the same shapes:
+  `GET /project/list?root=&sources=<csv|all>` (no `sources` keeps the old
+  report) and `POST /project/link { root, source }` (preview, or a
+  `project-link` job with `confirm: true`). The source-mode preview adds
+  `sourceId`/`sourceAliases`; `dir` + `source` together answer
+  `400 ambiguous-target`, and a confirmed source with no linkable result
+  answers `400 no-linkable-skills`.
 
 `link --project --json`:
 

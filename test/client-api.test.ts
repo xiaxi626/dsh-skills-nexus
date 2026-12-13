@@ -663,6 +663,22 @@ test('projectList encodes the root into the query string', async () => {
   assert.deepEqual(env.data, { projectRoot: '/p', folderSkills: [], entries })
 })
 
+test('projectList adds a source selection to the query string', async () => {
+  const report = { projectRoot: '/p', folderSkills: [], entries: [] }
+  const { fetchFn, calls } = fakeFetch([ok(report, 'done'), ok(report, 'done')])
+  const api = createApi(fetchFn)
+
+  await api.projectList('/p', 'all')
+  const allUrl = new URL(calls[0]!.input, 'http://nexus.test')
+  assert.equal(allUrl.pathname, '/skills-nexus/project/list')
+  assert.equal(allUrl.searchParams.get('root'), '/p')
+  assert.equal(allUrl.searchParams.get('sources'), 'all')
+
+  await api.projectList('/p', ['qoder', 'trae'])
+  const csvUrl = new URL(calls[1]!.input, 'http://nexus.test')
+  assert.equal(csvUrl.searchParams.get('sources'), 'qoder,trae')
+})
+
 test('projectLink posts a preview, then a confirmed job', async () => {
   const { fetchFn, calls } = fakeFetch([
     ok({ projectRoot: '/p', source: '/s', results: [{ name: 's', target: '/s', status: 'link' }] }, 'done'),
@@ -679,6 +695,42 @@ test('projectLink posts a preview, then a confirmed job', async () => {
   assert.equal(JSON.parse(String(calls[1]!.init?.body)).confirm, true)
   assert.deepEqual(accepted.data, { jobId: 'job-p' })
   assert.equal(isProjectLinkPlan(accepted.data), false)
+})
+
+test('projectSourceLink posts the source ID, not a directory', async () => {
+  const { fetchFn, calls } = fakeFetch([
+    ok(
+      {
+        projectRoot: '/p',
+        source: '/p/.qoder/skills',
+        sourceId: 'qoder',
+        sourceAliases: ['qoder-cn'],
+        results: [{ name: 's', target: '/p/.qoder/skills/s', status: 'link' }],
+      },
+      'done',
+    ),
+    { status: 202, body: { data: { jobId: 'job-source' } } },
+  ])
+  const api = createApi(fetchFn)
+
+  const preview = await api.projectSourceLink('/p', 'qoder-cn')
+  assert.equal(calls[0]!.input, '/skills-nexus/project/link')
+  assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), {
+    root: '/p',
+    source: 'qoder-cn',
+    confirm: false,
+  })
+  assert.ok(isProjectLinkPlan(preview.data))
+  assert.equal(preview.data.sourceId, 'qoder')
+  assert.deepEqual(preview.data.sourceAliases, ['qoder-cn'])
+
+  const accepted = await api.projectSourceLink('/p', 'qoder', true)
+  assert.deepEqual(JSON.parse(String(calls[1]!.init?.body)), {
+    root: '/p',
+    source: 'qoder',
+    confirm: true,
+  })
+  assert.deepEqual(accepted.data, { jobId: 'job-source' })
 })
 
 test('projectRemove posts the name and the confirm flag', async () => {

@@ -74,9 +74,9 @@
 | `workspaces.test.ts` | `workspaceRegistryOf` 在缺失/畸形 `ctx` 下的行为；`listWorkspaces` 行归一化；`resolveWorkspaceTarget` 拒绝绝对路径、未登记路径、已消失的行与符号链接化的 `.dsh` 层级 |
 | `workspace-routes.test.ts` | 三条路由经假 request/response：不可用分支、`workspace` 查询、toggle 请求体、错误状态映射 |
 | `args.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` 解析、「root 必须配 project」规则、`--files` 必须配 `--project`、`--from` 必须配 `--project`、互斥、项目模式下的 flag/通配拒绝 |
-| `api.test.ts` | 手填文件夹四条路由：root 校验、loopback 与来源校验、预览与 `202` job、`confirm-required`、`404 not-found`、`409 not-a-link`/`collision`、`400 invalid-name`、UNC 拒绝 |
-| `client-api.test.ts` | `projectList` 的 URL 编码、`projectLink` 预览/job 请求体、`projectRemove` 的 confirm 标志 |
-| `panel-render.test.tsx` | 项目区块渲染 root 输入与受控表单；`link` 行有 `remove`，`user files` 行永远没有；悬空行显示 `dangling` 徽标 |
+| `api.test.ts` | 手填文件夹四条路由：root 校验、loopback 与来源校验、预览与 `202` job、`confirm-required`、`404 not-found`、`409 not-a-link`/`collision`、`400 invalid-name`、UNC 拒绝；`?sources=` 发现（不带时旧形状、`all` CSV、别名归一、`invalid-source`）、来源模式预览/job（`sourceId`/`sourceAliases`）、`ambiguous-target`、`no-source`、`unsafe-source`、`no-linkable-skills` |
+| `client-api.test.ts` | `projectList` 的 URL 编码（不选来源时保持不变）与 `sources=` 查询、`projectLink` 预览/job 请求体、`projectSourceLink` 请求体、`projectRemove` 的 confirm 标志 |
+| `panel-render.test.tsx` | 项目区块渲染 root 输入与受控表单；`link` 行有 `remove`，`user files` 行永远没有；悬空行显示 `dangling` 徽标；`ProjectSourceSkillRow` 为 `available`/`linked`/`disabled`/`collision`/`invalid`/`unsafe`/`flat .md` 打标，且只在 available 行提供 `link` |
 | `panel-workspaces.test.tsx` | 已登记工作区块在最前、带 `<hr/>` 分隔；手填区块与提示原文未变；`WorkspaceSkillRow` 只提供开关（`active dir` / `disabled dir`） |
 | `completions.test.ts` | 四个补全模板都提供 `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from`；位置计数会跳过 `--project-root` 的值 |
 
@@ -182,11 +182,11 @@ cleaned
 `disable --project <name> --json`；断言 `.dsh/skills-disabled/<name>` 存在且目标目录的
 `SKILL.md` 原样未动，然后 `enable --project <name>` 应恢复活动链接。
 
-### 平台项目来源（W1）
+### 平台项目来源（W1）：S9–S12、F4–F5
 
 `link --project --from` 读取平台放在项目内的技能文件夹，把其中各技能包链进
-`.dsh/skills`；来源目录一个字节都不改。下面的脚本用隔离 `DSH_HOME` 演练 Qoder 的
-`<project>/.qoder/skills`：
+`.dsh/skills`；来源目录一个字节都不改。`list --project --sources` 是它的只读半边。
+下面的脚本用隔离 `DSH_HOME` 同时演练 Qoder 与 Trae 的项目级目录：
 
 ```bash
 (
@@ -196,37 +196,87 @@ cleaned
   if command -v cygpath >/dev/null 2>&1; then BASE="$(cygpath -m "$BASE")"; fi
   export DSH_HOME="$BASE/home"
   PROJ="$BASE/proj"
-  SRC="$PROJ/.qoder/skills/qoder-demo"
+  QODER="$PROJ/.qoder/skills"
+  TRAE="$PROJ/.trae/skills"
   nexus() { node "$PROJECT/lib/cli/index.js" "$@"; }
+  hash_tree() {
+    node -e 'const fs=require("fs"),path=require("path"),crypto=require("crypto");const root=process.argv[1];const lines=[];(function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(e.isFile())lines.push(path.relative(root,p)+":"+crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex"));}})(root);process.stdout.write(crypto.createHash("sha256").update(lines.join("\n")).digest("hex"));' "$1"
+  }
+  expect_fail() { if "$@" >/dev/null 2>&1; then echo "FAIL: expected a non-zero exit: $*"; exit 1; fi; }
 
   rm -rf "$BASE"
-  mkdir -p "$PROJ/.git" "$SRC"
-  printf -- '---\nname: qoder-demo\ndescription: demo\n---\n' > "$SRC/SKILL.md"
+  mkdir -p "$PROJ/.git" "$QODER/qoder-demo" "$QODER/twin" "$TRAE/twin"
+  printf -- '---\nname: qoder-demo\ndescription: demo\n---\n' > "$QODER/qoder-demo/SKILL.md"
+  printf -- '---\nname: twin\ndescription: qoder twin\n---\n' > "$QODER/twin/SKILL.md"
+  printf -- '---\nname: twin\ndescription: trae twin\n---\n' > "$TRAE/twin/SKILL.md"
+  printf -- '---\nname: flat-skill\ndescription: flat\n---\n' > "$TRAE/flat.md"
+  QODER_HASH="$(hash_tree "$QODER")"
+  TRAE_HASH="$(hash_tree "$TRAE")"
 
-  # P1) 发现报告给出来源与可链接技能
-  nexus list --project --sources qoder --project-root "$PROJ" --json > "$BASE/sources.json"
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sources[0].state!=="ready"||r.sourceSkills[0].state!=="available"){console.error(r);process.exit(1)}' "$BASE/sources.json"
-  echo 'PASS P1 list --project --sources discovers qoder'
+  # S9) 发现是只读的，并报告全部三个 W1 来源
+  nexus list --project --sources all --project-root "$PROJ" --json > "$BASE/sources.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const q=r.sources.find(s=>s.id==="qoder");if(!q||q.state!=="ready"||r.sources.length!==3){console.error(r);process.exit(1)}if(!r.sourceSkills.some(s=>s.source==="qoder"&&s.name==="qoder-demo"&&s.state==="available")){console.error(r);process.exit(1)}' "$BASE/sources.json"
+  test "$(hash_tree "$QODER")" = "$QODER_HASH"
+  test "$(hash_tree "$TRAE")" = "$TRAE_HASH"
+  echo 'PASS S9 list --project --sources discovers W1 read-only'
 
-  # P2) --from 链入技能包并记录规范来源 ID
+  # S10) --dry-run 不写；真正执行链入且不碰来源
+  nexus link --project --from qoder --project-root "$PROJ" --dry-run
+  test ! -e "$PROJ/.dsh/skills/qoder-demo"
   nexus link --project --from qoder-cn --project-root "$PROJ" --json > "$BASE/link.json"
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sourceId!=="qoder"||r.results[0].status!=="link"){console.error(r);process.exit(1)}' "$BASE/link.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.sourceId!=="qoder"||r.results.some(x=>x.status!=="link")){console.error(r);process.exit(1)}' "$BASE/link.json"
   test -d "$PROJ/.dsh/skills/qoder-demo"
-  test -f "$SRC/SKILL.md"
-  echo 'PASS P2 link --project --from links without writing the source'
+  test "$(hash_tree "$QODER")" = "$QODER_HASH"
+  echo 'PASS S10 link --project --from links without writing the source'
 
-  # P3) 再次发现时该技能显示为 linked
-  nexus list --project --sources qoder --project-root "$PROJ" --json > "$BASE/linked.json"
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sourceSkills[0].state!=="linked"||r.sourceSkills[0].linked!==true){console.error(r);process.exit(1)}' "$BASE/linked.json"
-  echo 'PASS P3 source skill reports linked'
+  # S11) 另一来源的同名技能是 collision，绝不会改指向
+  expect_fail nexus link --project --from trae --project-root "$PROJ" --json
+  nexus list --project --project-root "$PROJ" --json > "$BASE/entries.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const twin=r.entries.find(e=>e.name==="twin");if(!twin||require("path").resolve(twin.target)!==require("path").resolve(process.argv[2])){console.error(r);process.exit(1)}' "$BASE/entries.json" "$QODER/twin"
+  echo 'PASS S11 cross-source collision keeps the existing link'
+
+  # F5) 扁平 .md 来源技能只报告，绝不按目录链接
+  nexus list --project --sources trae --project-root "$PROJ" --json > "$BASE/flat.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const f=r.sourceSkills.find(s=>s.name==="flat-skill");if(!f||f.state!=="unsupported-flat"||f.linkable!==false){console.error(r);process.exit(1)}' "$BASE/flat.json"
+  test ! -e "$PROJ/.dsh/skills/flat.md"
+  echo 'PASS F5 flat source skill stays unlinkable'
+
+  # S12) 来源链接的 disable/enable/remove 仍只动 .dsh
+  nexus disable --project twin --project-root "$PROJ"
+  test ! -e "$PROJ/.dsh/skills/twin"
+  test -e "$PROJ/.dsh/skills-disabled/twin"
+  nexus enable --project twin --project-root "$PROJ"
+  test -d "$PROJ/.dsh/skills/twin"
+  nexus remove --project twin --project-root "$PROJ"
+  test ! -e "$PROJ/.dsh/skills/twin"
+  test ! -e "$PROJ/.dsh/skills-disabled/twin"
+  test -f "$QODER/twin/SKILL.md"
+  echo 'PASS S12 source links still disable/enable/remove inside .dsh only'
+
+  # F4) 逃出项目的来源根是 unsafe，不会被跟随
+  mkdir -p "$BASE/outside/source"
+  rm -rf "$PROJ/.trae/skills"
+  if ln -s "$BASE/outside/source" "$PROJ/.trae/skills" 2>/dev/null; then
+    nexus list --project --sources trae --project-root "$PROJ" --json > "$BASE/unsafe.json"
+    node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const s=r.sources[0];if(!s||s.state!=="unsafe"||s.present!==true){console.error(r);process.exit(1)}' "$BASE/unsafe.json"
+    echo 'PASS F4 escaping source root is reported unsafe'
+  else
+    echo 'SKIP F4 (this shell cannot create a directory link; covered by the focused tests)'
+  fi
 
   rm -rf "$BASE"
   echo 'cleaned'
 )
 ```
 
-预期三行 `PASS`，最后 `cleaned`。来源缺失退出 `1`；未知 ID/别名是用法错误（退出
-`2`）。`qoder-cn` 归一为规范条目 `qoder`，所以链接报告里是 `sourceId: "qoder"`。
+预期五行 `PASS`（S9、S10、S11、F5、S12），然后是 `PASS F4` 或 `SKIP F4`，最后
+`cleaned`。来源缺失退出 `1`；未知 ID/别名是用法错误（退出 `2`）。`qoder-cn` 归一为
+规范条目 `qoder`，所以链接报告里是 `sourceId: "qoder"`。
+
+S13 属于 Windows 专项，放在聚焦测试而不是这份可移植脚本里：目标已不存在的
+junction 报告 `present: false, state: "unsafe"`（不是 `missing`），UNC 来源在任何
+文件系统调用前就被拒绝（HTTP `400 unsupported-source`，CLI 退出 `1`）。见
+`test/project-sources.test.ts` 与 `test/cli-project.test.ts`。
 
 ### 真实目录开关（`--files`）
 
@@ -288,6 +338,11 @@ cleaned
 13. 在一个完全没有 `.dsh` 的工作区旁点 **load**：该工作区区域显示 `no real directories under the project skills root.`，这是空结果，不是错误。加载第二个工作区不会顺带扫描其他工作区。
 14. 在 DSH 里取消该工作区登记，然后点 **refresh list**：该行从面板消失。磁盘上的 `.dsh/skills-disabled/<name>` 仍然存在。重新登记同一个文件夹：该行重新出现，条目仍是 `disabled dir`，打开 Switch 即可移回。这是设计行为——该文件夹是随项目保存的禁用状态，不是待清理的垃圾；nexus 不会自动清理它。
 15. 在 headless 宿主（没有 `@deepseek-ai/dsh-web-app`）上，自动探测返回 `available: false` 并给出说明；手填文件夹照常可用，且不会静默回退到未登记路径。
+16. 项目内存在 `<project>/.qoder/skills/<bundle>/SKILL.md` 时点 **refresh**：folder skills 与 project skills root 之间出现 **platform sources** 区，按 **Qoder / Qoder CN** 分组并显示相对路径 `.qoder/skills`；技能包行显示 `source skill` 并提供 **link**。
+17. 点该 **link**：运行一个 `project-link` job，来源行变成 `linked` 且不再有 link 按钮，project skills root 下出现对应链接，来源 `SKILL.md` 原样保留。
+18. 在 project skills root 区停用该链接：来源行变成 `disabled`（仍无 link 按钮），链接移到 `.dsh/skills-disabled`；已有链接的启停/删除只在那一区操作。
+19. `collision` 行（其他来源或真实条目已占用名字）、`unsafe` 行（来源路径逃逸）与 `flat .md` 行都在 meta/title 显示原因，且绝不提供 **link**。
+20. 一个没有任何平台目录的项目会逐来源显示 `missing` 徽标与一行原因；这是正常的发现报告，不是面板错误。若宿主早于来源发现，响应里根本没有 `sources` 字段，整个区直接隐藏。
 
 ## HTTP 接口
 
@@ -296,12 +351,15 @@ cleaned
 | 路由 | Body / query | 返回 |
 |---|---|---|
 | `GET /skills-nexus/project/list` | `?root=<绝对路径>` | `{ projectRoot, folderSkills, entries }` |
+| `GET /skills-nexus/project/list` | `?root=<绝对路径>&sources=<csv\|all>` | 同一份报告追加 `sources[]` / `sourceSkills[]` |
 | `POST /skills-nexus/project/link` | `{ root, dir }` | 同步计划 `{ projectRoot, source, results }` |
 | `POST /skills-nexus/project/link` | `{ root, dir, confirm: true }` | `202 { data: { jobId } }`；轮询 `GET /job?id=` |
+| `POST /skills-nexus/project/link` | `{ root, source }` | 同步计划追加 `sourceId` / `sourceAliases` |
+| `POST /skills-nexus/project/link` | `{ root, source, confirm: true }` | `202` job；计划里没有 `link` / `replace` / `unchanged` 时返回 `400 no-linkable-skills` |
 | `POST /skills-nexus/project/toggle` | `{ root, name, enabled }` | `{ projectRoot, name, enabled, status }` |
 | `POST /skills-nexus/project/remove` | `{ root, name, confirm: true }` | `{ projectRoot, name, status: 'removed' }` |
 
-四条路由都要求同源且 socket 为 loopback。`root` 不是已存在目录返回 `400 invalid-root`；name 含路径分隔符返回 `400 invalid-name`；真实目录/文件返回 `409 not-a-link`（另一位置被占用时返回 `409 collision`）；缺字段返回 `400 missing-field`；Windows 下 UNC 来源返回 `400 unsupported-source`。
+四条路由都要求同源且 socket 为 loopback。`root` 不是已存在目录返回 `400 invalid-root`；name 含路径分隔符返回 `400 invalid-name`；真实目录/文件返回 `409 not-a-link`（另一位置被占用时返回 `409 collision`）；缺字段返回 `400 missing-field`；Windows 下 UNC 来源返回 `400 unsupported-source`。来源模式另有自己的判定：未知 ID/别名（包括 `all`）返回 `400 invalid-source`，目录缺失返回 `400 no-source`，来源根逃出项目返回 `400 unsafe-source`，同时给 `dir` 与 `source` 返回 `400 ambiguous-target`；只读发现中的失败不升级为 HTTP 错误，而是以 `200` 报告里的 `sources[].state` 呈现。
 
 已登记工作区块使用另外三条路由。它们在构造上就是特权通道：目标必须是宿主注册表已知的路径。
 

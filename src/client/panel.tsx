@@ -101,6 +101,8 @@ import type {
   ProjectFolderSkill,
   ProjectFileEntry,
   ProjectSkillEntry,
+  ProjectSourceInfo,
+  ProjectSourceSkill,
   WorkspaceRow,
 } from './api.js'
 import css from './panel.module.css'
@@ -350,6 +352,8 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
   const [projectRoot, setProjectRoot] = useState('')
   const [folderSkills, setFolderSkills] = useState<ProjectFolderSkill[]>([])
   const [projectEntries, setProjectEntries] = useState<ProjectSkillEntry[]>([])
+  const [projectSources, setProjectSources] = useState<ProjectSourceInfo[]>([])
+  const [sourceSkills, setSourceSkills] = useState<ProjectSourceSkill[]>([])
   const [projectError, setProjectError] = useState<string | null>(null)
   const [projectBusy, setProjectBusy] = useState(false)
   const [projectLinkBusy, setProjectLinkBusy] = useState(false)
@@ -702,20 +706,31 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
     if (root.length === 0) {
       setFolderSkills([])
       setProjectEntries([])
+      setProjectSources([])
+      setSourceSkills([])
       setProjectError(null)
       return
     }
     setProjectBusy(true)
     try {
-      const env = await api.projectList(root)
+      const env = await api.projectList(root, 'all')
       if (!alive.current) return
       // Defensive against a host still serving the pre-viewer report while the
       // client bundle has already hot-reloaded.
       setFolderSkills(env.data.folderSkills ?? [])
       setProjectEntries(env.data.entries)
+      // The same `?? []` covers a host whose bundle predates source discovery,
+      // which hides the whole source section instead of reporting an error.
+      setProjectSources(env.data.sources ?? [])
+      setSourceSkills(env.data.sourceSkills ?? [])
       setProjectError(null)
     } catch (err) {
-      if (alive.current) setProjectError(errorText(err))
+      if (alive.current) {
+        // Never leave a previous project's sources on screen after a failure.
+        setProjectSources([])
+        setSourceSkills([])
+        setProjectError(errorText(err))
+      }
     } finally {
       if (alive.current) setProjectBusy(false)
     }
@@ -833,6 +848,29 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
       try {
         const env = await api.projectLink(root, skill.resourceBase, true)
         if ('jobId' in env.data) await trackProjectLink('project link', env.data)
+      } finally {
+        setProjectLinkBusy(false)
+      }
+    })
+  }
+
+  /**
+   * Link one platform source's skills. The source ID (not the row's directory)
+   * goes to the server, which re-resolves it under the same project root; a
+   * confirm links every linkable skill the source offers, exactly like
+   * `link --project --from`.
+   */
+  const onLinkProjectSource = (skill: ProjectSourceSkill): void => {
+    const root = projectRoot.trim()
+    if (root.length === 0 || projectLinkBusy) return
+    if (!skill.linkable || skill.state !== 'available') return
+    void run(`project source ${skill.source}`, async () => {
+      setProjectLinkBusy(true)
+      try {
+        const env = await api.projectSourceLink(root, skill.source, true)
+        if ('jobId' in env.data) {
+          await trackProjectLink(`project source ${skill.source}`, env.data)
+        }
       } finally {
         setProjectLinkBusy(false)
       }
@@ -1624,6 +1662,8 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                 setProjectRoot(e.target.value)
                 setFolderSkills([])
                 setProjectEntries([])
+                setProjectSources([])
+                setSourceSkills([])
                 setProjectError(null)
               }}
             />
@@ -1665,6 +1705,60 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                 </ul>
               )}
             </section>
+
+            {projectSources.length > 0 && (
+              <section>
+                <h4 className={css.groupTitle}>platform sources</h4>
+                <p className={css.hint}>
+                  read-only discovery of platform project folders — linking never
+                  writes inside the source
+                </p>
+                {projectSources.map((source) => {
+                  const skills =
+                    source.state === 'ready'
+                      ? sourceSkills.filter((skill) => skill.source === source.id)
+                      : []
+                  return (
+                    <div key={source.id}>
+                      <div className={css.entryHead}>
+                        <span className={css.entryName}>{source.label}</span>
+                        <Tag tone={source.state === 'ready' ? 'quiet' : 'warning'}>
+                          {source.state}
+                        </Tag>
+                        <span className={css.entryMeta}>
+                          <code>{source.relativeDir}</code> · {source.dir}
+                        </span>
+                      </div>
+                      {source.state !== 'ready' ? (
+                        <p className={css.hint}>
+                          {source.error ??
+                            (source.duplicateOf === undefined
+                              ? 'source not discovered'
+                              : `same directory as ${source.duplicateOf}`)}
+                        </p>
+                      ) : skills.length === 0 ? (
+                        <p className={css.empty}>no skills under this source.</p>
+                      ) : (
+                        <ul className={css.entries}>
+                          {skills.map((skill) => (
+                            <li
+                              key={`${skill.source}:${skill.name}:${skill.skillFile}`}
+                              className={css.entryRow}
+                            >
+                              <ProjectSourceSkillRow
+                                skill={skill}
+                                busy={projectLinkBusy}
+                                onLink={onLinkProjectSource}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )
+                })}
+              </section>
+            )}
 
             <section>
               <h4 className={css.groupTitle}>project skills root</h4>
@@ -1917,6 +2011,68 @@ export function ProjectFolderSkillRow({
       )}
     </div>
   )
+}
+
+interface ProjectSourceSkillRowProps {
+  skill: ProjectSourceSkill
+  busy: boolean
+  onLink: (skill: ProjectSourceSkill) => void
+}
+
+/**
+ * One skill offered by a platform project source. This row is read-only
+ * discovery plus one action: `link` when the skill is available and linkable.
+ * Linked/disabled rows defer enable/remove to the project-skills-root section
+ * below, and every refusal (collision, unsafe, flat markdown) carries its
+ * reason in the meta text and the row title. Exported for the static render
+ * test.
+ */
+export function ProjectSourceSkillRow({
+  skill,
+  busy,
+  onLink,
+}: ProjectSourceSkillRowProps): ReactElement {
+  const tag = sourceSkillTag(skill)
+  const explanation = skill.error ?? ''
+  const meta =
+    (skill.state === 'available' || skill.state === 'linked' || skill.state === 'disabled'
+      ? skill.description
+      : explanation || skill.description) ||
+    skill.target ||
+    '—'
+  return (
+    <div className={css.entryHead} title={explanation || undefined}>
+      <span className={css.entryName}>{skill.name}</span>
+      <Tag tone={tag.tone}>{tag.text}</Tag>
+      <span className={css.entryMeta}>{meta}</span>
+      <span className={css.toolbarSpacer} />
+      {skill.state === 'available' && skill.linkable && (
+        <Button type="button" size="sm" onClick={() => onLink(skill)} disabled={busy}>
+          link
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** The tag wording of each source-skill state (warnings for unusable rows). */
+function sourceSkillTag(skill: ProjectSourceSkill): { tone: TagTone; text: string } {
+  switch (skill.state) {
+    case 'available':
+      return { tone: 'neutral', text: 'source skill' }
+    case 'linked':
+      return { tone: 'neutral', text: 'linked' }
+    case 'disabled':
+      return { tone: 'outline', text: 'disabled' }
+    case 'collision':
+      return { tone: 'warning', text: 'collision' }
+    case 'invalid':
+      return { tone: 'warning', text: 'invalid' }
+    case 'unsafe':
+      return { tone: 'warning', text: 'unsafe' }
+    case 'unsupported-flat':
+      return { tone: 'warning', text: 'flat .md' }
+  }
 }
 
 interface EntryCardProps {

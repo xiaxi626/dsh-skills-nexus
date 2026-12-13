@@ -307,6 +307,14 @@ rows remain reference material and are rejected as unknown project sources for
 now. One settled path is listed per platform — the platform's other
 compatibility directories are omitted; `<project>` is the project root.
 
+The same discovery backs the project panel and
+`GET /project/list?sources=<csv|all>` (without the query the old report shape is
+unchanged); `POST /project/link { root, source }` links one source. Unknown IDs
+answer `400 invalid-source`, a missing directory `400 no-source`, and a source
+root that resolves outside the project `400 unsafe-source`; the read-only report
+records the same escape as `sources[].state = "unsafe"` instead of following it.
+CLI, HTTP and panel share one planner, so their plans cannot drift.
+
 | Platform (source) | Project-level skill folder | User-level skill folder (for comparison) |
 |---|---|---|
 | `trae-cn` | `<project>/.trae/skills/` | `~/.trae-cn/skills/` |

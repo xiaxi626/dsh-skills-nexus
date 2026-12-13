@@ -11,9 +11,9 @@ import assert from 'node:assert/strict'
 import React from 'react'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { EntryCard, NexusPanel, ProjectFolderSkillRow, ProjectSkillRow, SourceGroup, adoptBackupNotice, entryState, errorText, healthSummary, matchesQuery } from '../src/client/panel.js'
+import { EntryCard, NexusPanel, ProjectFolderSkillRow, ProjectSkillRow, ProjectSourceSkillRow, SourceGroup, adoptBackupNotice, entryState, errorText, healthSummary, matchesQuery } from '../src/client/panel.js'
 import { ApiError } from '../src/client/api.js'
-import type { Job, ListEntry, NexusApi, ProjectFolderSkill, ProjectSkillEntry } from '../src/client/api.js'
+import type { Job, ListEntry, NexusApi, ProjectFolderSkill, ProjectSkillEntry, ProjectSourceSkill } from '../src/client/api.js'
 
 /**
  * The panel's rendering contract (§10.3), as far as a *static* render reaches.
@@ -61,6 +61,7 @@ function mountApi(): NexusApi {
     linkLocal: notCalled('linkLocal'),
     projectList: notCalled('projectList'),
     projectLink: notCalled('projectLink'),
+    projectSourceLink: notCalled('projectSourceLink'),
     projectRemove: notCalled('projectRemove'),
     projectToggle: notCalled('projectToggle'),
   } as unknown as NexusApi
@@ -647,6 +648,74 @@ test('a folder skill offers link until it is linked', () => {
   )
   assert.match(linked, />linked</)
   assert.doesNotMatch(linked, />link</)
+})
+
+test('a platform source row tags every state and offers link only when available', () => {
+  const base: ProjectSourceSkill = {
+    source: 'qoder',
+    aliases: ['qoder-cn'],
+    name: 'source-skill',
+    target: '/p/.qoder/skills/source-skill',
+    skillFile: '/p/.qoder/skills/source-skill/SKILL.md',
+    description: 'from qoder',
+    valid: true,
+    linkable: true,
+    state: 'available',
+    linked: false,
+    disabled: false,
+    linkName: null,
+  }
+
+  const available = renderToStaticMarkup(
+    <ProjectSourceSkillRow skill={base} busy={false} onLink={() => {}} />,
+  )
+  assert.match(available, />source skill</)
+  assert.match(available, /from qoder/)
+  assert.match(available, />link</)
+
+  const busy = renderToStaticMarkup(
+    <ProjectSourceSkillRow skill={base} busy={true} onLink={() => {}} />,
+  )
+  assert.match(busy, /disabled/)
+
+  const linked = renderToStaticMarkup(
+    <ProjectSourceSkillRow
+      skill={{ ...base, state: 'linked', linked: true, linkName: 'source-skill' }}
+      busy={false}
+      onLink={() => {}}
+    />,
+  )
+  assert.ok(linked.includes('>linked<'))
+  assert.doesNotMatch(linked, />link</)
+
+  const disabled = renderToStaticMarkup(
+    <ProjectSourceSkillRow
+      skill={{ ...base, state: 'disabled', disabled: true, linkName: 'source-skill' }}
+      busy={false}
+      onLink={() => {}}
+    />,
+  )
+  assert.ok(disabled.includes('>disabled<'))
+  assert.doesNotMatch(disabled, />link</)
+
+  const unusable: Array<[ProjectSourceSkill['state'], string, string]> = [
+    ['collision', 'collision', 'already claims this name'],
+    ['invalid', 'invalid', 'no valid name'],
+    ['unsafe', 'unsafe', 'resolves outside the source directory'],
+    ['unsupported-flat', 'flat .md', 'cannot be linked as directories'],
+  ]
+  for (const [state, label, reason] of unusable) {
+    const html = renderToStaticMarkup(
+      <ProjectSourceSkillRow
+        skill={{ ...base, state, linkable: false, error: reason }}
+        busy={false}
+        onLink={() => {}}
+      />,
+    )
+    assert.ok(html.includes(`>${label}<`), `${state} tag`)
+    assert.match(html, new RegExp(reason.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')))
+    assert.doesNotMatch(html, />link</)
+  }
 })
 
 test('adoptBackupNotice lifts the backup path out of the job output', () => {

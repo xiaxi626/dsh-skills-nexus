@@ -130,7 +130,11 @@ Key design points:
   container, so its own `SKILL.md` is ignored; flat `.md` skills are reported
   but cannot be linked as directories. Source-mode link planning is stricter
   than directory mode: only a link whose canonical target is already inside
-  the same source may be replaced, so sources never repoint each other.
+  the same source may be replaced, so sources never repoint each other. The
+  same planner backs `GET /project/list?sources=` and `POST /project/link
+  { source }`; the project panel renders one group per source from that report
+  and exposes a **link** action only on an `available` row, so CLI, HTTP and
+  panel cannot drift.
 - **Explicit package locks are manifest facts**: `import --locked` records
   `locked: true` after checking out the package's exact commit. Health checks
   do not infer this flag from detached HEAD, so ordinary tag/commit pins remain

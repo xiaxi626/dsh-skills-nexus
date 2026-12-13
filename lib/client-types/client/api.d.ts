@@ -259,6 +259,42 @@ export interface ProjectSkillEntry {
     /** Parsed metadata when the entry (or a link's target) is a skill, else null. */
     skill: ProjectSkillInfo | null;
 }
+/** Health of one platform source directory (server `ProjectSourceState`). */
+export type ProjectSourceState = 'ready' | 'missing' | 'not-a-directory' | 'unsafe' | 'duplicate';
+/** One platform project source, as `GET /project/list?sources=` reports it. */
+export interface ProjectSourceInfo {
+    id: string;
+    label: string;
+    aliases: string[];
+    /** POSIX-style path relative to the project root. */
+    relativeDir: string;
+    /** Absolute source directory. */
+    dir: string;
+    present: boolean;
+    state: ProjectSourceState;
+    error?: string;
+    duplicateOf?: string;
+}
+/** What discovery knows about one skill offered by a platform source. */
+export type ProjectSourceSkillState = 'available' | 'linked' | 'disabled' | 'collision' | 'invalid' | 'unsafe' | 'unsupported-flat';
+/** One skill inside a platform project source. */
+export interface ProjectSourceSkill {
+    /** Canonical source ID (an alias such as `qoder-cn` is normalized away). */
+    source: string;
+    aliases: string[];
+    name: string;
+    target: string | null;
+    skillFile: string;
+    description: string;
+    valid: boolean;
+    linkable: boolean;
+    state: ProjectSourceSkillState;
+    error?: string;
+    linked: boolean;
+    disabled: boolean;
+    linkName: string | null;
+    conflictWith?: string[];
+}
 /** One host-registered workspace row from `/workspaces/list`. */
 export interface WorkspaceRow {
     id: string;
@@ -281,6 +317,9 @@ export interface ProjectReport {
     projectRoot: string;
     folderSkills: ProjectFolderSkill[];
     entries: ProjectSkillEntry[];
+    /** Present only when platform-source discovery was requested. */
+    sources?: ProjectSourceInfo[];
+    sourceSkills?: ProjectSourceSkill[];
 }
 export type ProjectLinkStatus = 'link' | 'replace' | 'unchanged' | 'collision' | 'invalid';
 /** One planned/executed project link (server mirror of `ProjectLinkResult`). */
@@ -295,6 +334,9 @@ export interface ProjectLinkPlan {
     projectRoot: string;
     source: string;
     results: ProjectLinkResult[];
+    /** Set for a platform-source plan (`source` mode). */
+    sourceId?: string;
+    sourceAliases?: string[];
 }
 /** `POST /project/link` answers either the preview or a `202` job. */
 export type ProjectLinkResponse = ProjectLinkPlan | {
@@ -397,9 +439,11 @@ export interface NexusApi {
         jobId: string;
     }>>;
     /** `GET /project/list?root=` — folder skills plus the project skills root. */
-    projectList(root: string): Promise<Envelope<ProjectReport>>;
+    projectList(root: string, sources?: readonly string[] | 'all'): Promise<Envelope<ProjectReport>>;
     /** Without `confirm` a preview; with it a job that creates the links. */
     projectLink(root: string, dir: string, confirm?: boolean): Promise<Envelope<ProjectLinkResponse>>;
+    /** Links one platform project source (an ID or alias), never a directory. */
+    projectSourceLink(root: string, source: string, confirm?: boolean): Promise<Envelope<ProjectLinkResponse>>;
     /** Removes one proven link; the target directory is never touched. */
     projectRemove(root: string, name: string, confirm?: boolean): Promise<Envelope<{
         projectRoot: string;

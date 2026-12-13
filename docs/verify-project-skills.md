@@ -74,9 +74,9 @@ Every command should exit 0. To check committed artifact freshness, run `git dif
 | `workspaces.test.ts` | `workspaceRegistryOf` on a missing/odd `ctx`; `listWorkspaces` row normalisation; `resolveWorkspaceTarget` refusing absolute paths, unregistered paths, missing rows and symlinked `.dsh` levels |
 | `workspace-routes.test.ts` | The three routes through a fake request/response: unavailability answers, the `workspace` query, toggle bodies, error status mapping |
 | `args.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` parsing, the "root requires project" rule, `--files` requiring `--project`, `--from` requiring `--project`, mutual exclusions, project-mode flag/glob refusals |
-| `api.test.ts` | The four manual-folder routes: root validation, loopback and origin guards, preview vs `202` job, `confirm-required`, toggle, `404 not-found`, `409 not-a-link`/`collision`, `400 invalid-name`, UNC refusal |
-| `client-api.test.ts` | `projectList` URL encoding, `projectLink` preview/job bodies, `projectRemove` confirm flag |
-| `panel-render.test.tsx` | The project section renders its root input and gated form; a `link` row has `remove`, a `user files` row never does; a dangling row shows the `dangling` badge |
+| `api.test.ts` | The four manual-folder routes: root validation, loopback and origin guards, preview vs `202` job, `confirm-required`, toggle, `404 not-found`, `409 not-a-link`/`collision`, `400 invalid-name`, UNC refusal; `?sources=` discovery (old shape without it, `all` CSV, alias normalization, `invalid-source`), source-mode preview/job (`sourceId`/`sourceAliases`), `ambiguous-target`, `no-source`, `unsafe-source`, `no-linkable-skills` |
+| `client-api.test.ts` | `projectList` URL encoding (unchanged without a source selection) and `sources=` query, `projectLink` preview/job bodies, `projectSourceLink` body, `projectRemove` confirm flag |
+| `panel-render.test.tsx` | The project section renders its root input and gated form; a `link` row has `remove`, a `user files` row never does; a dangling row shows the `dangling` badge; `ProjectSourceSkillRow` tags `available`/`linked`/`disabled`/`collision`/`invalid`/`unsafe`/`flat .md` and offers `link` only on an available row |
 | `panel-workspaces.test.tsx` | The registered-workspace block comes first with an `<hr/>` divider, the manual block and its hint are unchanged, and `WorkspaceSkillRow` offers only a switch (`active dir` / `disabled dir`) |
 | `completions.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` offered by all four templates; the `--project-root` value is skipped when counting positionals |
 
@@ -184,11 +184,12 @@ filename. To exercise the switch, link a source and run
 and the target's `SKILL.md` is untouched, then `enable --project <name>`
 restores the active link.
 
-### Platform project sources (W1)
+### Platform project sources (W1): S9–S12, F4–F5
 
 `link --project --from` reads a platform's project-level skills folder and links
-its bundles into `.dsh/skills`; the source directory is never modified. This
-script exercises Qoder's `<project>/.qoder/skills` with an isolated `DSH_HOME`:
+its bundles into `.dsh/skills`; the source directory is never modified.
+`list --project --sources` is the read-only half. This script exercises Qoder
+and Trae at project level with an isolated `DSH_HOME`:
 
 ```bash
 (
@@ -198,38 +199,89 @@ script exercises Qoder's `<project>/.qoder/skills` with an isolated `DSH_HOME`:
   if command -v cygpath >/dev/null 2>&1; then BASE="$(cygpath -m "$BASE")"; fi
   export DSH_HOME="$BASE/home"
   PROJ="$BASE/proj"
-  SRC="$PROJ/.qoder/skills/qoder-demo"
+  QODER="$PROJ/.qoder/skills"
+  TRAE="$PROJ/.trae/skills"
   nexus() { node "$PROJECT/lib/cli/index.js" "$@"; }
+  hash_tree() {
+    node -e 'const fs=require("fs"),path=require("path"),crypto=require("crypto");const root=process.argv[1];const lines=[];(function walk(d){for(const e of fs.readdirSync(d,{withFileTypes:true}).sort((a,b)=>a.name<b.name?-1:1)){const p=path.join(d,e.name);if(e.isDirectory())walk(p);else if(e.isFile())lines.push(path.relative(root,p)+":"+crypto.createHash("sha256").update(fs.readFileSync(p)).digest("hex"));}})(root);process.stdout.write(crypto.createHash("sha256").update(lines.join("\n")).digest("hex"));' "$1"
+  }
+  expect_fail() { if "$@" >/dev/null 2>&1; then echo "FAIL: expected a non-zero exit: $*"; exit 1; fi; }
 
   rm -rf "$BASE"
-  mkdir -p "$PROJ/.git" "$SRC"
-  printf -- '---\nname: qoder-demo\ndescription: demo\n---\n' > "$SRC/SKILL.md"
+  mkdir -p "$PROJ/.git" "$QODER/qoder-demo" "$QODER/twin" "$TRAE/twin"
+  printf -- '---\nname: qoder-demo\ndescription: demo\n---\n' > "$QODER/qoder-demo/SKILL.md"
+  printf -- '---\nname: twin\ndescription: qoder twin\n---\n' > "$QODER/twin/SKILL.md"
+  printf -- '---\nname: twin\ndescription: trae twin\n---\n' > "$TRAE/twin/SKILL.md"
+  printf -- '---\nname: flat-skill\ndescription: flat\n---\n' > "$TRAE/flat.md"
+  QODER_HASH="$(hash_tree "$QODER")"
+  TRAE_HASH="$(hash_tree "$TRAE")"
 
-  # P1) discovery reports the source and its linkable skill
-  nexus list --project --sources qoder --project-root "$PROJ" --json > "$BASE/sources.json"
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sources[0].state!=="ready"||r.sourceSkills[0].state!=="available"){console.error(r);process.exit(1)}' "$BASE/sources.json"
-  echo 'PASS P1 list --project --sources discovers qoder'
+  # S9) discovery is read-only and reports all three W1 sources
+  nexus list --project --sources all --project-root "$PROJ" --json > "$BASE/sources.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const q=r.sources.find(s=>s.id==="qoder");if(!q||q.state!=="ready"||r.sources.length!==3){console.error(r);process.exit(1)}if(!r.sourceSkills.some(s=>s.source==="qoder"&&s.name==="qoder-demo"&&s.state==="available")){console.error(r);process.exit(1)}' "$BASE/sources.json"
+  test "$(hash_tree "$QODER")" = "$QODER_HASH"
+  test "$(hash_tree "$TRAE")" = "$TRAE_HASH"
+  echo 'PASS S9 list --project --sources discovers W1 read-only'
 
-  # P2) --from links the bundle and records the canonical source ID
+  # S10) --dry-run writes nothing; the real run links without touching the source
+  nexus link --project --from qoder --project-root "$PROJ" --dry-run
+  test ! -e "$PROJ/.dsh/skills/qoder-demo"
   nexus link --project --from qoder-cn --project-root "$PROJ" --json > "$BASE/link.json"
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sourceId!=="qoder"||r.results[0].status!=="link"){console.error(r);process.exit(1)}' "$BASE/link.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));if(r.sourceId!=="qoder"||r.results.some(x=>x.status!=="link")){console.error(r);process.exit(1)}' "$BASE/link.json"
   test -d "$PROJ/.dsh/skills/qoder-demo"
-  test -f "$SRC/SKILL.md"
-  echo 'PASS P2 link --project --from links without writing the source'
+  test "$(hash_tree "$QODER")" = "$QODER_HASH"
+  echo 'PASS S10 link --project --from links without writing the source'
 
-  # P3) a second discovery now reports the skill as linked
-  nexus list --project --sources qoder --project-root "$PROJ" --json > "$BASE/linked.json"
-  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); if(r.sourceSkills[0].state!=="linked"||r.sourceSkills[0].linked!==true){console.error(r);process.exit(1)}' "$BASE/linked.json"
-  echo 'PASS P3 source skill reports linked'
+  # S11) a same-name skill from another source is a collision, never a repoint
+  expect_fail nexus link --project --from trae --project-root "$PROJ" --json
+  nexus list --project --project-root "$PROJ" --json > "$BASE/entries.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const twin=r.entries.find(e=>e.name==="twin");if(!twin||require("path").resolve(twin.target)!==require("path").resolve(process.argv[2])){console.error(r);process.exit(1)}' "$BASE/entries.json" "$QODER/twin"
+  echo 'PASS S11 cross-source collision keeps the existing link'
+
+  # F5) a flat .md source skill is reported but never linked as a directory
+  nexus list --project --sources trae --project-root "$PROJ" --json > "$BASE/flat.json"
+  node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const f=r.sourceSkills.find(s=>s.name==="flat-skill");if(!f||f.state!=="unsupported-flat"||f.linkable!==false){console.error(r);process.exit(1)}' "$BASE/flat.json"
+  test ! -e "$PROJ/.dsh/skills/flat.md"
+  echo 'PASS F5 flat source skill stays unlinkable'
+
+  # S12) disable/enable/remove move only .dsh links
+  nexus disable --project twin --project-root "$PROJ"
+  test ! -e "$PROJ/.dsh/skills/twin"
+  test -e "$PROJ/.dsh/skills-disabled/twin"
+  nexus enable --project twin --project-root "$PROJ"
+  test -d "$PROJ/.dsh/skills/twin"
+  nexus remove --project twin --project-root "$PROJ"
+  test ! -e "$PROJ/.dsh/skills/twin"
+  test ! -e "$PROJ/.dsh/skills-disabled/twin"
+  test -f "$QODER/twin/SKILL.md"
+  echo 'PASS S12 source links still disable/enable/remove inside .dsh only'
+
+  # F4) a source root that resolves outside the project is unsafe, not followed
+  mkdir -p "$BASE/outside/source"
+  rm -rf "$PROJ/.trae/skills"
+  if ln -s "$BASE/outside/source" "$PROJ/.trae/skills" 2>/dev/null; then
+    nexus list --project --sources trae --project-root "$PROJ" --json > "$BASE/unsafe.json"
+    node -e 'const r=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const s=r.sources[0];if(!s||s.state!=="unsafe"||s.present!==true){console.error(r);process.exit(1)}' "$BASE/unsafe.json"
+    echo 'PASS F4 escaping source root is reported unsafe'
+  else
+    echo 'SKIP F4 (this shell cannot create a directory link; covered by the focused tests)'
+  fi
 
   rm -rf "$BASE"
   echo 'cleaned'
 )
 ```
 
-Expected three `PASS` lines then `cleaned`. A missing source is exit `1`; an
-unknown ID/alias is a usage error (exit `2`). `qoder-cn` resolves to the same
-canonical `qoder` entry, which is why the link report says `sourceId: "qoder"`.
+Expected five `PASS` lines (S9, S10, S11, F5, S12), then either `PASS F4` or
+`SKIP F4`, then `cleaned`. A missing source is exit `1`; an unknown ID/alias is a
+usage error (exit `2`). `qoder-cn` resolves to the same canonical `qoder` entry,
+which is why the link report says `sourceId: "qoder"`.
+
+S13 is Windows-specific and lives in the focused tests rather than this portable
+script: a junction whose target no longer exists reports `present: false,
+state: "unsafe"` (not `missing`), and a UNC source is refused before any
+filesystem call (`400 unsupported-source` over HTTP, exit `1` on the CLI). See
+`test/project-sources.test.ts` and `test/cli-project.test.ts`.
 
 ### Real-directory toggle (`--files`)
 
@@ -293,6 +345,11 @@ Requires a DSH **web** host with the plugin mounted (see [Local testing steps](.
 13. Click **load** on a workspace with no `.dsh` at all: its section says `no real directories under the project skills root.` That is an empty result, not an error. Loading a second workspace does not scan the others.
 14. Unregister that workspace in DSH, then press **refresh list**: its row disappears from the panel. On disk, `.dsh/skills-disabled/<name>` is still there. Re-register the same folder: the row returns, the entry is still `disabled dir`, and toggling it back restores it. This is by design — the folder is the project's persisted disable state, not leftover garbage; nexus never cleans it up automatically.
 15. On a headless host (no `@deepseek-ai/dsh-web-app`), the automatic probe answers `available: false` with an explanatory hint, the manual folder field keeps working, and nothing silently falls back to an unregistered path.
+16. With `<project>/.qoder/skills/<bundle>/SKILL.md` present, press **refresh**: a **platform sources** section appears between the folder skills and the project skills root, grouped under **Qoder / Qoder CN** with the relative path `.qoder/skills`; the bundle row says `source skill` and offers **link**.
+17. Press that **link** button: a `project-link` job runs, the source row becomes `linked` without a link button, a matching link appears under the project skills root, and the source `SKILL.md` is still there unchanged.
+18. Disable that link in the project-skills-root section: the source row becomes `disabled` (still no link button), and the row moves to `.dsh/skills-disabled`; enabling/removing it there is the only control surface for an existing link.
+19. A `collision` row (another source already owns the name, or a real entry occupies it), an `unsafe` row (escaped source path) and a `flat .md` row all show their reason in the meta text/title and never offer **link**.
+20. A project with no platform directories lists each source with its `missing` tag and one-line reason; that is a normal discovery report, not a panel error. If the host predates source discovery, the response simply has no `sources` field and the whole section is hidden.
 
 ## HTTP surface
 
@@ -301,12 +358,15 @@ The manual project folder talks to four routes; they are internal plumbing, not 
 | Route | Body / query | Answer |
 |---|---|---|
 | `GET /skills-nexus/project/list` | `?root=<absolute path>` | `{ projectRoot, folderSkills, entries }` |
+| `GET /skills-nexus/project/list` | `?root=<absolute path>&sources=<csv\|all>` | the same report plus `sources[]` / `sourceSkills[]` |
 | `POST /skills-nexus/project/link` | `{ root, dir }` | synchronous plan `{ projectRoot, source, results }` |
 | `POST /skills-nexus/project/link` | `{ root, dir, confirm: true }` | `202 { data: { jobId } }`; poll `GET /job?id=` |
+| `POST /skills-nexus/project/link` | `{ root, source }` | synchronous plan plus `sourceId` / `sourceAliases` |
+| `POST /skills-nexus/project/link` | `{ root, source, confirm: true }` | `202` job; `400 no-linkable-skills` when no plan result is `link` / `replace` / `unchanged` |
 | `POST /skills-nexus/project/toggle` | `{ root, name, enabled }` | `{ projectRoot, name, enabled, status }` |
 | `POST /skills-nexus/project/remove` | `{ root, name, confirm: true }` | `{ projectRoot, name, status: 'removed' }` |
 
-All four require same-origin and a loopback socket. A `root` that is not an existing directory answers `400 invalid-root`; a name with a path separator answers `400 invalid-name`; a real directory or file answers `409 not-a-link` (or `409 collision` when the other location is occupied); a missing route input answers `400 missing-field`; a UNC source on Windows answers `400 unsupported-source`.
+All four require same-origin and a loopback socket. A `root` that is not an existing directory answers `400 invalid-root`; a name with a path separator answers `400 invalid-name`; a real directory or file answers `409 not-a-link` (or `409 collision` when the other location is occupied); a missing route input answers `400 missing-field`; a UNC source on Windows answers `400 unsupported-source`. Source mode adds its own verdicts: an unknown ID/alias (including `all`) answers `400 invalid-source`, a missing directory `400 no-source`, a source root that resolves outside the project `400 unsafe-source`, `dir` together with `source` `400 ambiguous-target`, and a report-only discovery failure stays a `200` with `sources[].state` instead of an HTTP error.
 
 The registered-workspace block talks to three more routes. They are privileged by
 construction: the target must be a path the host registry already knows.

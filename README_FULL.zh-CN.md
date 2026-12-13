@@ -295,6 +295,12 @@ files  my-skill  SKILL.md  —       <description>
   悬空链接只有在其规范目标仍位于同一来源内时才会改指向——属于其他来源的链接是
   `collision`，不是 `replace`。未知来源 ID 是用法错误（退出 2）；来源缺失/不安全
   退出 1。
+- **面板来源区。** 刷新项目文件夹时也会请求已敲定的 W1 来源。**platform sources**
+  区按来源分组，逐行显示 `source skill` / `linked` / `disabled` / `collision` /
+  `invalid` / `unsafe` / `flat .md`，可用的行提供 **link**。点一行链接的是该来源的
+  全部可链接技能包，等同于 `link --project --from`；启停与删除仍在下面的
+  project skills root 区。缺失或不安全的来源保留一行原因；早于来源发现的旧宿主会
+  直接隐藏该区，不报错。
 - **机器输出。** `list --project --json` →
   `{ version, projectRoot, folderSkills[], entries[] }`，每个 folder skill / entry 都带解析
   元数据与 `enabled`/`disabled` 状态；`--sources` 追加 `sources[]` 与
