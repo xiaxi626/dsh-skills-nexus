@@ -19,8 +19,8 @@
  */
 
 import { createHash } from 'node:crypto'
-import { lstat, mkdir, readFile, readdir, rename, stat } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { lstat, mkdir, readFile, readdir, realpath, rename, stat } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { parseFrontmatter } from './frontmatter.js'
 import { sanitizeName } from './git.js'
 import {
@@ -32,7 +32,7 @@ import {
   unlinkAt,
 } from './link.js'
 import { withSkillFileLock } from './locks.js'
-import { projectDisabledSkillsDir, projectSkillsDir } from './paths.js'
+import { projectDisabledSkillsDir, projectSkillsDir, projectSourceSkillsDir } from './paths.js'
 import { isValidSkillName, previewSkills } from './resolve.js'
 import type { ParsedSkill } from './resolve.js'
 import type { OpsIO } from './ops-io.js'
@@ -106,6 +106,116 @@ export interface ProjectFolderSkill extends ProjectSkillInfo {
   disabled: boolean
 }
 
+/**
+ * One platform whose project-level skills directory nexus discovers.
+ *
+ * The user-level `SOURCE_CONFIGS` in `external.ts` describes vendor home roots;
+ * project-level layouts are a separate, deliberately small mapping because the
+ * directory is relative to the project, not to the user's home. `aliases` let
+ * the regional client names point at the same physical directory without
+ * registering it twice.
+ */
+export interface ProjectSourceConfig {
+  id: string
+  label: string
+  aliases: readonly string[]
+  /** POSIX-style path relative to the project root. */
+  relativeDir: string
+}
+
+/** W1 platform sources: 5 IDs over 3 physical project directories. */
+export const PROJECT_SOURCE_CONFIGS: readonly ProjectSourceConfig[] = [
+  {
+    id: 'qoder',
+    label: 'Qoder / Qoder CN',
+    aliases: ['qoder-cn'],
+    relativeDir: '.qoder/skills',
+  },
+  {
+    id: 'trae',
+    label: 'Trae / Trae CN',
+    aliases: ['trae-cn'],
+    relativeDir: '.trae/skills',
+  },
+  {
+    id: 'shared',
+    label: 'Shared (.agents)',
+    aliases: [],
+    relativeDir: '.agents/skills',
+  },
+]
+
+/** Health of a platform source directory itself. */
+export type ProjectSourceState =
+  | 'ready'
+  | 'missing'
+  | 'not-a-directory'
+  | 'unsafe'
+  | 'duplicate'
+
+export interface ProjectSourceInfo {
+  id: string
+  label: string
+  aliases: string[]
+  relativeDir: string
+  dir: string
+  /** True when the source path exists and is a directory. */
+  present: boolean
+  state: ProjectSourceState
+  error?: string
+  duplicateOf?: string
+}
+
+/** What discovery knows about one skill offered by a platform source. */
+export type ProjectSourceSkillState =
+  | 'available'
+  | 'linked'
+  | 'disabled'
+  | 'collision'
+  | 'invalid'
+  | 'unsafe'
+  | 'unsupported-flat'
+
+export interface ProjectSourceSkill {
+  source: string
+  aliases: string[]
+  /** Derived link name (or a display fallback when no name can be derived). */
+  name: string
+  /** Absolute resource base; `null` only for a result without a target. */
+  target: string | null
+  skillFile: string
+  description: string
+  valid: boolean
+  /** False for `invalid`, `unsafe` and `unsupported-flat`. */
+  linkable: boolean
+  state: ProjectSourceSkillState
+  error?: string
+  linked: boolean
+  disabled: boolean
+  /** Name of the existing link when `linked`/`disabled`, else `null`. */
+  linkName: string | null
+  /** Other selected source IDs deriving the same link name. */
+  conflictWith?: string[]
+}
+
+export interface ProjectSourceLocation {
+  config: ProjectSourceConfig
+  dir: string
+  canonicalDir: string
+}
+
+export type ProjectSourceErrorCode =
+  | 'unknown-source'
+  | 'missing'
+  | 'not-a-directory'
+  | 'unsafe'
+  | 'unsupported-source'
+
+export interface ProjectSourceResolutionError {
+  error: string
+  code: ProjectSourceErrorCode
+}
+
 /** Result of moving a project link between active and disabled. */
 export type ProjectToggleStatus =
   | 'enabled'
@@ -122,6 +232,9 @@ export interface ProjectReport {
   projectRoot: string
   folderSkills: ProjectFolderSkill[]
   entries: ProjectSkillEntry[]
+  /** Present only when platform-source discovery was requested. */
+  sources?: ProjectSourceInfo[]
+  sourceSkills?: ProjectSourceSkill[]
 }
 
 /**
@@ -411,11 +524,402 @@ export async function scanProjectFolder(
 }
 
 /** One read-only report for the project page: folder sources plus installed entries. */
-export async function projectReport(root: string): Promise<ProjectReport> {
+export async function projectReport(
+  root: string,
+  options: { sources?: readonly ProjectSourceConfig[] } = {},
+): Promise<ProjectReport> {
   const projectRoot = resolve(root)
   const entries = await listProjectSkills(projectRoot)
   const folderSkills = await scanProjectFolder(projectRoot, entries)
-  return { projectRoot, folderSkills, entries }
+  const report: ProjectReport = { projectRoot, folderSkills, entries }
+  if (options.sources !== undefined) {
+    const discovery = await discoverProjectSourceSkills(projectRoot, options.sources, entries)
+    report.sources = discovery.sources
+    report.sourceSkills = discovery.sourceSkills
+  }
+  return report
+}
+
+/* ------------------------------------------------------------------ */
+/* Platform project sources                                            */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Every accepted project-source ID, canonical first then aliases, in mapping
+ * order. Kept separate so help text, completions and error messages all list
+ * the same set the resolver accepts.
+ */
+export const PROJECT_SOURCE_IDS: readonly string[] = PROJECT_SOURCE_CONFIGS.flatMap(
+  (config) => [config.id, ...config.aliases],
+)
+
+/**
+ * Validate a `list --sources` selection.
+ *
+ * `all` expands to every mapping and must stand alone; any other value is a
+ * canonical ID or an alias. The result keeps mapping order rather than input
+ * order and removes duplicates, so two aliases of one physical directory never
+ * produce a second discovery item.
+ */
+export function resolveProjectSourceSelection(
+  raw: readonly string[],
+): { configs: ProjectSourceConfig[] } | { error: string; valid: string[] } {
+  const valid = [...PROJECT_SOURCE_IDS]
+  if (raw.length === 0) {
+    return { error: `no project source selected — choose one of: ${valid.join(', ')}`, valid }
+  }
+  const unknown = raw.filter((id) => id !== 'all' && !valid.includes(id))
+  if (unknown.length > 0) {
+    return {
+      error: `unknown project source "${unknown[0]}" — supported project sources: ${valid.join(', ')}`,
+      valid,
+    }
+  }
+  if (raw.includes('all') && raw.length > 1) {
+    return { error: '"all" must be the only project source selected', valid }
+  }
+  if (raw.length === 1 && raw[0] === 'all') {
+    return { configs: [...PROJECT_SOURCE_CONFIGS] }
+  }
+
+  const selected = new Set(raw)
+  const configs = PROJECT_SOURCE_CONFIGS.filter(
+    (config) => selected.has(config.id) || config.aliases.some((alias) => selected.has(alias)),
+  )
+  return { configs: [...configs] }
+}
+
+/**
+ * Resolve one project source for linking. Unlike selection this refuses `all`:
+ * a link operation has one physical source directory. Every failure carries a
+ * machine-readable code so the CLI and HTTP layer can keep their distinct exit
+ * codes and error responses.
+ */
+export async function resolveProjectSource(
+  projectRoot: string,
+  id: string,
+): Promise<ProjectSourceLocation | ProjectSourceResolutionError> {
+  const valid = [...PROJECT_SOURCE_IDS]
+  if (id === 'all') {
+    return {
+      error: '"all" is only valid for discovery — link one project source at a time',
+      code: 'unknown-source',
+    }
+  }
+  const config = PROJECT_SOURCE_CONFIGS.find(
+    (candidate) => candidate.id === id || candidate.aliases.includes(id),
+  )
+  if (config === undefined) {
+    return {
+      error: `unknown project source "${id}" — supported project sources: ${valid.join(', ')}`,
+      code: 'unknown-source',
+    }
+  }
+
+  const root = resolve(projectRoot)
+  const dir = projectSourceSkillsDir(root, config.relativeDir)
+  const unsupported = projectSourceError(dir)
+  if (unsupported !== undefined) {
+    return { error: unsupported, code: 'unsupported-source' }
+  }
+
+  try {
+    await lstat(dir)
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+      return { error: `project source "${id}" has no directory at ${dir}`, code: 'missing' }
+    }
+    return {
+      error: `cannot inspect project source "${id}" at ${dir}: ${describeError(err)}`,
+      code: 'unsafe',
+    }
+  }
+
+  let resolvedStat: Awaited<ReturnType<typeof stat>>
+  try {
+    resolvedStat = await stat(dir)
+  } catch (err) {
+    return {
+      error: `project source "${id}" at ${dir} cannot be resolved: ${describeError(err)}`,
+      code: 'unsafe',
+    }
+  }
+  if (!resolvedStat.isDirectory()) {
+    return { error: `project source "${id}" is not a directory: ${dir}`, code: 'not-a-directory' }
+  }
+
+  let canonicalDir: string
+  try {
+    canonicalDir = await realpath(dir)
+  } catch (err) {
+    return {
+      error: `project source "${id}" at ${dir} cannot be resolved: ${describeError(err)}`,
+      code: 'unsafe',
+    }
+  }
+  const projectCanonical = await safeRealPath(root)
+  if (!isPathWithin(projectCanonical, canonicalDir)) {
+    return {
+      error: `project source "${id}" resolves outside the project root (${canonicalDir})`,
+      code: 'unsafe',
+    }
+  }
+
+  return { config, dir, canonicalDir }
+}
+
+function describeError(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/**
+ * Path containment without string-prefix guessing: both sides are expected to
+ * be canonical so Windows case folding, 8.3 names and parent links are already
+ * normalized. A sibling whose name merely starts with `..` stays inside.
+ */
+function isPathWithin(parent: string, child: string): boolean {
+  const rel = relative(parent, child)
+  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+}
+
+interface ProjectSourceDiscovery {
+  sources: ProjectSourceInfo[]
+  sourceSkills: ProjectSourceSkill[]
+}
+
+/**
+ * Read-only discovery of every selected platform source.
+ *
+ * The source tree is never written: `lstat`/`realpath`/`readdir`/`readFile`
+ * only. A source directory that is missing is a normal state, while a directory
+ * that resolves outside the project (a hostile junction, say) is `unsafe` and
+ * yields no skills. Duplicate physical directories are discovered once.
+ */
+async function discoverProjectSourceSkills(
+  root: string,
+  configs: readonly ProjectSourceConfig[],
+  entries: ProjectSkillEntry[],
+): Promise<ProjectSourceDiscovery> {
+  const projectCanonical = await safeRealPath(root)
+  const activeByName = new Map<string, ProjectSkillEntry>()
+  const disabledByName = new Map<string, ProjectSkillEntry>()
+  for (const entry of entries) {
+    if (entry.enabled) activeByName.set(entry.name, entry)
+    else disabledByName.set(entry.name, entry)
+  }
+
+  const sources: ProjectSourceInfo[] = []
+  const sourceSkills: ProjectSourceSkill[] = []
+  const firstByCanonical = new Map<string, string>()
+
+  for (const config of configs) {
+    const dir = projectSourceSkillsDir(root, config.relativeDir)
+    const base = {
+      id: config.id,
+      label: config.label,
+      aliases: [...config.aliases],
+      relativeDir: config.relativeDir,
+      dir,
+    }
+
+    try {
+      await lstat(dir)
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        sources.push({ ...base, present: false, state: 'missing' })
+      } else {
+        sources.push({
+          ...base,
+          present: false,
+          state: 'unsafe',
+          error: `cannot inspect source directory: ${describeError(err)}`,
+        })
+      }
+      continue
+    }
+
+    let resolvedStat: Awaited<ReturnType<typeof stat>>
+    try {
+      resolvedStat = await stat(dir)
+    } catch (err) {
+      // lstat saw something but it cannot be followed — a dangling junction is
+      // unsafe, not missing: the project carries a broken marker.
+      sources.push({
+        ...base,
+        present: false,
+        state: 'unsafe',
+        error: `source directory cannot be resolved: ${describeError(err)}`,
+      })
+      continue
+    }
+    if (!resolvedStat.isDirectory()) {
+      sources.push({
+        ...base,
+        present: false,
+        state: 'not-a-directory',
+        error: 'source path exists but is not a directory',
+      })
+      continue
+    }
+
+    let canonicalDir: string
+    try {
+      canonicalDir = await realpath(dir)
+    } catch (err) {
+      sources.push({
+        ...base,
+        present: false,
+        state: 'unsafe',
+        error: `source directory cannot be resolved: ${describeError(err)}`,
+      })
+      continue
+    }
+    if (!isPathWithin(projectCanonical, canonicalDir)) {
+      sources.push({
+        ...base,
+        present: true,
+        state: 'unsafe',
+        error: 'source directory resolves outside the project',
+      })
+      continue
+    }
+
+    const duplicateOf = firstByCanonical.get(canonicalDir)
+    if (duplicateOf !== undefined) {
+      sources.push({ ...base, present: true, state: 'duplicate', duplicateOf })
+      continue
+    }
+    firstByCanonical.set(canonicalDir, config.id)
+    sources.push({ ...base, present: true, state: 'ready' })
+
+    const parsed = await previewSkills(dir, { includeRoot: false })
+    const group: ProjectSourceSkill[] = []
+    for (const skill of parsed) {
+      group.push(
+        await sourceSkillFromParsed(config, dir, canonicalDir, skill, activeByName, disabledByName),
+      )
+    }
+    group.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+    sourceSkills.push(...group)
+  }
+
+  // Cross-source pre-check: only selected sources participate. A same-name pair
+  // is reported on both sides; the plan itself still guards same-source twins.
+  const byName = new Map<string, ProjectSourceSkill[]>()
+  for (const skill of sourceSkills) {
+    if (!skill.linkable) continue
+    const list = byName.get(skill.name)
+    if (list === undefined) byName.set(skill.name, [skill])
+    else list.push(skill)
+  }
+  for (const [name, list] of byName) {
+    const ids = [...new Set(list.map((skill) => skill.source))]
+    if (ids.length < 2) continue
+    for (const skill of list) {
+      const others = ids.filter((id) => id !== skill.source)
+      skill.state = 'collision'
+      skill.error = `link name "${name}" is also provided by ${others.join(', ')}`
+      skill.conflictWith = others
+    }
+  }
+
+  return { sources, sourceSkills }
+}
+
+/** Turn one parsed container skill into its source/link state. */
+async function sourceSkillFromParsed(
+  config: ProjectSourceConfig,
+  dir: string,
+  canonicalDir: string,
+  skill: ParsedSkill,
+  activeByName: ReadonlyMap<string, ProjectSkillEntry>,
+  disabledByName: ReadonlyMap<string, ProjectSkillEntry>,
+): Promise<ProjectSourceSkill> {
+  const derived = deriveName(skill)
+  const name = 'name' in derived ? derived.name : displaySourceSkillName(skill)
+  const result: ProjectSourceSkill = {
+    source: config.id,
+    aliases: [...config.aliases],
+    name,
+    target: skill.resourceBase,
+    skillFile: skill.skillFile,
+    description: skill.description,
+    valid: isValidSkillName(skill.name) && skill.description.length > 0,
+    linkable: true,
+    state: 'available',
+    linked: false,
+    disabled: false,
+    linkName: null,
+  }
+
+  const skillFileCanonical = await safeRealPath(skill.skillFile)
+  const resourceCanonical = await safeRealPath(skill.resourceBase)
+  if (!isPathWithin(canonicalDir, skillFileCanonical) || !isPathWithin(canonicalDir, resourceCanonical)) {
+    result.state = 'unsafe'
+    result.linkable = false
+    result.error = 'skill path resolves outside the source directory'
+    return result
+  }
+
+  if (skill.resourceBase === dir) {
+    result.state = 'unsupported-flat'
+    result.linkable = false
+    result.error = 'flat markdown skills cannot be linked as directories'
+    return result
+  }
+
+  if ('error' in derived) {
+    result.state = 'invalid'
+    result.linkable = false
+    result.error = derived.error
+    return result
+  }
+
+  const active = activeByName.get(name)
+  if (active !== undefined) {
+    const exact =
+      active.kind === 'link' &&
+      active.target !== null &&
+      (await safeRealPath(active.target)) === resourceCanonical
+    if (exact) {
+      result.state = 'linked'
+      result.linked = true
+      result.linkName = active.name
+    } else {
+      result.state = 'collision'
+      result.error =
+        active.kind === 'link'
+          ? `"${active.name}" is already linked to ${active.target ?? 'an unresolvable target'}`
+          : `user content already exists at .dsh/skills/${active.name}`
+    }
+    return result
+  }
+
+  const disabled = disabledByName.get(name)
+  if (disabled !== undefined) {
+    const exact =
+      disabled.kind === 'link' &&
+      disabled.target !== null &&
+      (await safeRealPath(disabled.target)) === resourceCanonical
+    if (exact) {
+      result.state = 'disabled'
+      result.disabled = true
+      result.linkName = disabled.name
+    } else {
+      result.state = 'collision'
+      result.error = `a disabled entry named "${disabled.name}" already exists — enable or remove it first`
+    }
+  }
+  return result
+}
+
+/** Display name for a source skill that yields no linkable name. */
+function displaySourceSkillName(skill: ParsedSkill): string {
+  const raw =
+    basename(skill.skillFile).toLowerCase() === 'skill.md'
+      ? basename(skill.resourceBase)
+      : basename(skill.skillFile).replace(/\.md$/i, '')
+  return skill.invalidName ?? sanitizeName(raw)
 }
 
 /* ------------------------------------------------------------------ */

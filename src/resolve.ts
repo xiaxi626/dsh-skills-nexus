@@ -52,6 +52,15 @@ function isFlatMd(skillFile: string): boolean {
 }
 
 /**
+ * Options for container-style discovery: a platform's project-level skills
+ * directory is a container even when it carries a marker `SKILL.md` at its root.
+ */
+export interface PreviewSkillsOptions {
+  /** Include the directory's own root `SKILL.md` (default `true`). */
+  includeRoot?: boolean
+}
+
+/**
  * Locate + parse every skill under `dir` with the full skill rules.
  *
  * Flat-markdown files without a frontmatter `name` AND without a `description`
@@ -59,8 +68,8 @@ function isFlatMd(skillFile: string): boolean {
  * collection repo) and are skipped here. `SKILL.md` files keep the
  * fallback-name behavior (they are authoritative skill files).
  */
-async function parseDirSkills(dir: string): Promise<ParsedSkill[]> {
-  const located = await locateSkillFiles(dir)
+async function parseDirSkills(dir: string, options: PreviewSkillsOptions = {}): Promise<ParsedSkill[]> {
+  const located = await locateSkillFiles(dir, options)
   const out: ParsedSkill[] = []
 
   for (const loc of located) {
@@ -106,6 +115,9 @@ async function parseDirSkills(dir: string): Promise<ParsedSkill[]> {
  * used by `add` before registering, so empty results (docs-only repos, nested
  * collections without `--subdir`) are rejected instead of "fake-installed".
  */
-export async function previewSkills(dir: string): Promise<ParsedSkill[]> {
-  return parseDirSkills(dir)
+export async function previewSkills(
+  dir: string,
+  options: PreviewSkillsOptions = {},
+): Promise<ParsedSkill[]> {
+  return parseDirSkills(dir, options)
 }

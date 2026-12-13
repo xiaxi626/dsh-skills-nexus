@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+**2026-12-13 · Added · 项目级平台来源只读发现（W1）**
+
+- **背景**：项目作用域此前只扫描项目根自身（`SKILL.md` / 一级子目录 / 扁平 `.md`），无法看到 Qoder、Trae、`.agents` 等平台放在项目内的技能目录；链接只能手输绝对目录，来源目录的知识没有进入同一份只读报告。
+- **变更**：
+  - `paths.ts` 新增 `projectSourceSkillsDir(projectRoot, relativeDir)`：只接受非空、非绝对、无 `.`/`..`/空段的 POSIX 相对路径，业务层不再散落 `.qoder/skills` 字面量。
+  - `locator.ts` / `resolve.ts` 新增 `includeRoot`（默认 `true`，旧调用零变化）；`false` 时跳过来源根 `SKILL.md`，并在扁平 `.md` 循环中显式跳过 `SKILL.md`，容器目录不会被根文件遮蔽。
+  - `project.ts` 新增 W1 映射：`qoder`/`qoder-cn` → `.qoder/skills`、`trae`/`trae-cn` → `.trae/skills`、`shared` → `.agents/skills`（5 个 ID / 3 个物理目录），`resolveProjectSourceSelection` 支持别名、去重、`all` 与固定映射顺序，`resolveProjectSource` 为链接模式解析单一来源并返回机器可读错误码。
+  - `projectReport(root, { sources })` 只读追加 `sources`/`sourceSkills`：来源状态分 `ready`/`missing`/`not-a-directory`/`unsafe`/`duplicate`，技能状态分 `available`/`linked`/`disabled`/`collision`/`invalid`/`unsafe`/`unsupported-flat`；来源根、技能文件与资源目录均做 `realpath` containment，逃逸项目或来源根即 `unsafe`，跨来源同名预检只覆盖已选来源。
+  - 来源目录全程只读：唯一写入目标仍是 `<project>/.dsh/skills{,-disabled}`，不写 manifest、不克隆、不复制、不新增 HTTP 路由。
+- **验证方式**：新增 `test/project-sources.test.ts`（映射/别名/去重、缺失/非目录/unsafe/duplicate、根 `SKILL.md` 遮蔽、扁平 `.md`、invalid、linked/disabled/collision、跨来源同名、来源树哈希不变），登记 `package.json` 测试清单；`test/locator.test.ts`、`test/resolve.test.ts` 补 `includeRoot` 语义；相关 34 例通过。
+- **不做**：CLI/HTTP/面板接线留待 P2/P3；W2 映射与 `workbuddy` 实测留待 P4；不做选择性 `--skill` 链接、不接管平台目录启停、不做多工作区批量扫描。
+
 **2026-11-30 · Docs · 修复两处 README/docs 死链**
 
 - **背景**：(1) 首页「社区验证演练」列表引用 `docs/verify-switch-version.md`，该文件从未存在（首页拆分时按功能清单罗列，演练文档未写、链接先上）；同一行「add/update JSON」项指向的是版本锁定文档，与前面「版本锁定」项重复；中文版「更新流水线」误链英文版。(2) `docs/verify-collection-support.md` / `.zh-CN.md` 用仓库根视角路径 `docs/subdir-design.md` 作 href，从 `docs/` 目录解析成 `docs/docs/subdir-design.md`。两处在 GitHub 与 npm 页面（相对链接改写为 GitHub）均 404。

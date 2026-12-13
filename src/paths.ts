@@ -1,5 +1,5 @@
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { realpath } from 'node:fs/promises'
 
 /**
@@ -71,6 +71,26 @@ export function projectSkillsDir(projectRoot: string): string {
  */
 export function projectDisabledSkillsDir(projectRoot: string): string {
   return join(projectRoot, '.dsh', 'skills-disabled')
+}
+
+/**
+ * Project-level skill directory of a platform source:
+ * `<projectRoot>/<relativeDir>` (e.g. `<project>/.qoder/skills`).
+ *
+ * The mapping is always a POSIX-style relative path owned by nexus, so this
+ * function rejects anything that could walk out of the project root before a
+ * single path is joined. Source directories stay read-only; the only path nexus
+ * ever writes for project scope is still `.dsh/skills{,-disabled}`.
+ */
+export function projectSourceSkillsDir(projectRoot: string, relativeDir: string): string {
+  if (relativeDir.length === 0 || isAbsolute(relativeDir)) {
+    throw new Error(`project source directory must be a relative path: "${relativeDir}"`)
+  }
+  const segments = relativeDir.split('/')
+  if (segments.some((segment) => segment.length === 0 || segment === '.' || segment === '..')) {
+    throw new Error(`project source directory must not contain empty or dot segments: "${relativeDir}"`)
+  }
+  return join(projectRoot, ...segments)
 }
 
 /**

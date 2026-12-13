@@ -37,9 +37,17 @@ export interface ParsedSkill {
  */
 export declare function isValidSkillName(name: string): boolean;
 /**
+ * Options for container-style discovery: a platform's project-level skills
+ * directory is a container even when it carries a marker `SKILL.md` at its root.
+ */
+export interface PreviewSkillsOptions {
+    /** Include the directory's own root `SKILL.md` (default `true`). */
+    includeRoot?: boolean;
+}
+/**
  * Preview which skills a directory would yield under the full skill rules —
  * used by `add` before registering, so empty results (docs-only repos, nested
  * collections without `--subdir`) are rejected instead of "fake-installed".
  */
-export declare function previewSkills(dir: string): Promise<ParsedSkill[]>;
+export declare function previewSkills(dir: string, options?: PreviewSkillsOptions): Promise<ParsedSkill[]>;
 //# sourceMappingURL=resolve.d.ts.map

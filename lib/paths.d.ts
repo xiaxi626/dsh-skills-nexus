@@ -50,6 +50,16 @@ export declare function projectSkillsDir(projectRoot: string): string;
  */
 export declare function projectDisabledSkillsDir(projectRoot: string): string;
 /**
+ * Project-level skill directory of a platform source:
+ * `<projectRoot>/<relativeDir>` (e.g. `<project>/.qoder/skills`).
+ *
+ * The mapping is always a POSIX-style relative path owned by nexus, so this
+ * function rejects anything that could walk out of the project root before a
+ * single path is joined. Source directories stay read-only; the only path nexus
+ * ever writes for project scope is still `.dsh/skills{,-disabled}`.
+ */
+export declare function projectSourceSkillsDir(projectRoot: string, relativeDir: string): string;
+/**
  * The directory a link path actually resolves to — the one way nexus reads a
  * link's target.
  *
