@@ -245,7 +245,8 @@ the two roots via `projectEntryKind`, and removal deletes only a proven link.
 Platform source directories stay read-only, exactly like the manual project
 folder routes.
 
-Writes are a single `rename` between the two roots, and real directories only.
+The legacy `/workspace/toggle` route writes a single `rename` between the two
+roots, and real directories only.
 Links stay in the link channel: `setProjectFilesEnabled()` answers `not-files`
 instead of moving a junction, while `setProjectLinkEnabled()` still answers
 `not-a-link` for a real directory. Location is the only state, so neither mode

@@ -11,7 +11,7 @@
 - `list --project`、`link --project <dir>`、`remove --project <name>...`、`doctor --project`；
 - 已敲定的平台项目来源（W1：Qoder、Trae、`.agents`；W2：CodeBuddy、Claude Code、Copilot、Cursor、opencode、Gemini、ZCode、Augment）：`list --project --sources <csv|all>` 与 `link --project --from <source>`；
 - `enable --project` / `disable --project`（链接通道），以及用 `--files` 在 `.dsh/skills` 与 `.dsh/skills-disabled` 之间移动真实目录；
-- 已登记工作区块：`GET /workspaces/list`、`GET /workspace/project`、`GET /workspace/skills`、`POST /workspace/toggle`；
+- 已登记工作区块：`GET /workspaces/list`、`GET /workspace/project`、`POST /workspace/project/link`、`POST /workspace/project/toggle`、`POST /workspace/project/remove`，以及旧 `GET /workspace/skills`、`POST /workspace/toggle`；
 - `list --all`（仅供人读的双作用域表，带 `overrides` / `shadowed` 标记）；
 - 手填项目文件夹的四条 HTTP 路由与面板区块；
 - 不变量：**不写 manifest、不复制/克隆、绝不删除用户文件**。
@@ -363,7 +363,7 @@ junction 报告 `present: false, state: "unsafe"`（不是 `missing`），UNC �
 
 四条路由都要求同源且 socket 为 loopback。`root` 不是已存在目录返回 `400 invalid-root`；name 含路径分隔符返回 `400 invalid-name`；真实目录/文件返回 `409 not-a-link`（另一位置被占用时返回 `409 collision`）；缺字段返回 `400 missing-field`；Windows 下 UNC 来源返回 `400 unsupported-source`。来源模式另有自己的判定：未知 ID/别名（包括 `all`）返回 `400 invalid-source`，目录缺失返回 `400 no-source`，来源根逃出项目返回 `400 unsafe-source`，同时给 `dir` 与 `source` 返回 `400 ambiguous-target`；只读发现中的失败不升级为 HTTP 错误，而是以 `200` 报告里的 `sources[].state` 呈现。
 
-已登记工作区块使用另外三条路由。它们在构造上就是特权通道：目标必须是宿主注册表已知的路径。
+已登记工作区块使用列表路由、四条 `/workspace/project*` 路由与两条旧路由。它们在构造上就是特权通道：目标必须是宿主注册表已知的路径。
 
 | 路由 | Body / query | 返回 |
 |---|---|---|

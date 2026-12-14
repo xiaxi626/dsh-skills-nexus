@@ -11,7 +11,7 @@ This guide verifies:
 - `list --project`, `link --project <dir>`, `remove --project <name>...` and `doctor --project`;
 - `list --project --sources <csv|all>` and `link --project --from <source>` for the settled platform project sources (W1: Qoder, Trae, `.agents`; W2: CodeBuddy, Claude Code, Copilot, Cursor, opencode, Gemini, ZCode, Augment);
 - `enable --project` / `disable --project` for links, and the `--files` variant that moves a real directory between `.dsh/skills` and `.dsh/skills-disabled`;
-- the registered-workspace block: `GET /workspaces/list`, `GET /workspace/project`, `GET /workspace/skills`, `POST /workspace/toggle`;
+- the registered-workspace block: `GET /workspaces/list`, `GET /workspace/project`, `POST /workspace/project/link`, `POST /workspace/project/toggle`, `POST /workspace/project/remove`, plus the legacy `GET /workspace/skills` and `POST /workspace/toggle`;
 - `list --all`, the human-only joined view with `overrides` / `shadowed` markers;
 - the four routes of the manual project folder and the panel section;
 - the invariants: **no manifest write, no copy or clone, and never a user-file deletion**.
@@ -370,7 +370,8 @@ The manual project folder talks to four routes; they are internal plumbing, not 
 
 All four require same-origin and a loopback socket. A `root` that is not an existing directory answers `400 invalid-root`; a name with a path separator answers `400 invalid-name`; a real directory or file answers `409 not-a-link` (or `409 collision` when the other location is occupied); a missing route input answers `400 missing-field`; a UNC source on Windows answers `400 unsupported-source`. Source mode adds its own verdicts: an unknown ID/alias (including `all`) answers `400 invalid-source`, a missing directory `400 no-source`, a source root that resolves outside the project `400 unsafe-source`, `dir` together with `source` `400 ambiguous-target`, and a report-only discovery failure stays a `200` with `sources[].state` instead of an HTTP error.
 
-The registered-workspace block talks to three more routes. They are privileged by
+The registered-workspace block talks to the list route, the four
+`/workspace/project*` routes and the two legacy routes. They are privileged by
 construction: the target must be a path the host registry already knows.
 
 | Route | Body / query | Answer |
