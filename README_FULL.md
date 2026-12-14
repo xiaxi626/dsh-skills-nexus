@@ -633,12 +633,13 @@ on demand:
   levels may be a symlink or junction. The only write is one `rename`; directory
   contents and the manifest remain untouched.
 
-The three corresponding internal routes (panel plumbing, not stable machine
+The corresponding internal routes (panel plumbing, not stable machine
 interfaces) are:
 
 | Route | Body / query | Success response |
 |---|---|---|
 | `GET /skills-nexus/workspaces/list` | — | `{ data: { available, items[] } }` |
+| `GET /skills-nexus/workspace/project` | `?workspace=<registered-path>[&sources=<csv\|all>]` | `{ data: { workspace, projectRoot, folderSkills, entries, sources?, sourceSkills? } }` |
 | `GET /skills-nexus/workspace/skills` | `?workspace=<registered-path>` | `{ data: { workspace, entries[] } }` |
 | `POST /skills-nexus/workspace/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, status } }` |
 
@@ -655,8 +656,8 @@ the watcher, the panel says plainly that a change takes effect on the next
 host start.
 
 **HTTP surface (internal).** The panel talks to `/skills-nexus/*` routes —
-ping / list / doctor / project/list / workspaces/list / workspace/skills /
-job polling on GET; add / import / adopt / remove / update / check-updates /
+ping / list / doctor / project/list / workspaces/list / workspace/project /
+workspace/skills / job polling on GET; add / import / adopt / remove / update / check-updates /
 switch-version / toggle / toggleGroup / link / project/link / project/remove /
 workspace/toggle / export / job cancel on POST. Success
 answers `{ data, hotReload }`, long operations are accepted as

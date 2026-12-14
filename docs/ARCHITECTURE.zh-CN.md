@@ -166,6 +166,8 @@ Project 页签还能直接进入用户没有手填的项目：web 宿主通过 `
 - 项目根及其 `.dsh`、`.dsh/skills`、`.dsh/skills-disabled` 各级不得是符号链接或 junction（`unsafe-root`），避免链接把移动操作重定向到项目之外；
 - 任何未被某行登记的路径都会被拒绝——注册表是唯一的授权签发者。
 
+`GET /workspace/project` 用与手填项目文件夹相同的 `projectReport(projectRoot, { sources })` 喂给已登记工作区面板：注册路径只作为授权 key，报告实际扫描解析出的 `projectRoot`（最近的 `.git` 祖先）中的 `.dsh` 条目与 14 个已敲定平台项目来源。旧 `/workspace/skills` 路由保留给旧客户端。
+
 写操作只有一次 `rename`，且只针对真实目录。链接留在链接通道：`setProjectFilesEnabled()` 对链接返回 `not-files` 而不是移动 junction，`setProjectLinkEnabled()` 对真实目录仍返回 `not-a-link`。位置就是唯一状态，两种模式都不读也不写 manifest。手填 project folder 与链接流程保持不变；已登记工作区块是纯增量，位于 Project 页签中它们之上。
 
 ### `.dsh/skills-disabled` 是随项目保存的禁用状态

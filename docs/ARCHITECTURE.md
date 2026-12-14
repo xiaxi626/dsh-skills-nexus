@@ -231,6 +231,13 @@ Authorisation is explicit, never inferred from a path string:
 - a relative or absolute path that no row names is refused — the registry is the
   only issuer of permission.
 
+`GET /workspace/project` feeds the registered-workspace panel from the same
+`projectReport(projectRoot, { sources })` the manual project folder uses: the
+registered path is only the authorisation key, while the report scans the
+resolved `projectRoot` (nearest `.git` ancestor) for `.dsh` entries and the 14
+settled platform project sources. The legacy `/workspace/skills` route stays for
+older clients.
+
 Writes are a single `rename` between the two roots, and real directories only.
 Links stay in the link channel: `setProjectFilesEnabled()` answers `not-files`
 instead of moving a junction, while `setProjectLinkEnabled()` still answers

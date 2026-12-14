@@ -196,6 +196,8 @@ export interface ProjectLinkSummary {
     failed: number;
 }
 export type ProjectRemoveStatus = 'removed' | 'not-found' | 'not-a-link';
+/** What kind of entry currently occupies a name in the project skills roots. */
+export type ProjectEntryKind = 'link' | 'files';
 /** Absolute path of one entry in the project skills root. */
 export declare function projectSkillPath(root: string, name: string): string;
 /**
@@ -284,6 +286,15 @@ export declare function planProjectSourceLink(root: string, location: ProjectSou
 export declare function applyProjectLink(plan: ProjectLinkPlan, io: OpsIO): Promise<ProjectLinkPlan>;
 /** Count a plan's outcomes (a result that carries an error counts as failed). */
 export declare function summarizeProjectLink(plan: ProjectLinkPlan): ProjectLinkSummary;
+/**
+ * Classify the entry named `name` across the active and disabled project roots.
+ *
+ * The active root wins when both carry the same name, mirroring
+ * `listProjectSkills`. A proven link reports `link`; anything else that exists
+ * at the path is user content (`files`). Absent names and non-direct child names
+ * report `undefined`.
+ */
+export declare function projectEntryKind(root: string, name: string): Promise<ProjectEntryKind | undefined>;
 /**
  * Enable or disable one project link without touching its target.
  *

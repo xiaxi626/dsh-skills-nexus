@@ -376,6 +376,9 @@ export interface ProjectLinkSummary {
 
 export type ProjectRemoveStatus = 'removed' | 'not-found' | 'not-a-link'
 
+/** What kind of entry currently occupies a name in the project skills roots. */
+export type ProjectEntryKind = 'link' | 'files'
+
 /* ------------------------------------------------------------------ */
 /* Listing                                                             */
 /* ------------------------------------------------------------------ */
@@ -1400,6 +1403,27 @@ async function projectLockTag(root: string): Promise<string> {
  */
 function isDirectChildName(name: string): boolean {
   return name.length > 0 && name !== '.' && name !== '..' && !name.includes('/') && !name.includes('\\')
+}
+
+/**
+ * Classify the entry named `name` across the active and disabled project roots.
+ *
+ * The active root wins when both carry the same name, mirroring
+ * `listProjectSkills`. A proven link reports `link`; anything else that exists
+ * at the path is user content (`files`). Absent names and non-direct child names
+ * report `undefined`.
+ */
+export async function projectEntryKind(
+  root: string,
+  name: string,
+): Promise<ProjectEntryKind | undefined> {
+  if (!isDirectChildName(name)) return undefined
+  const projectRoot = resolve(root)
+  const active = projectSkillPath(projectRoot, name)
+  if (await existsAt(active)) return (await isLinkAt(active)) ? 'link' : 'files'
+  const disabled = join(projectDisabledSkillsDir(projectRoot), name)
+  if (await existsAt(disabled)) return (await isLinkAt(disabled)) ? 'link' : 'files'
+  return undefined
 }
 
 /**

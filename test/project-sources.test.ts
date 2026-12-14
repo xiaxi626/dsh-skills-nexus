@@ -740,6 +740,45 @@ test('source link plan ignores a root SKILL.md in the source directory', async (
   )
 })
 
+/* ------------------------------------------------------------------ */
+/* Project entry kind                                                  */
+/* ------------------------------------------------------------------ */
+
+test('projectEntryKind classifies active, disabled, link, files and missing entries', async () => {
+  const root = await makeProject('entry-kind')
+  const source = await makeSourceDir(root)
+  const target = await writeSkill(source, 'target')
+
+  assert.equal(await project.projectEntryKind(root, 'missing'), undefined)
+  assert.equal(await project.projectEntryKind(root, '../escape'), undefined)
+
+  await writeSkill(project.projectSkillPath(root, 'active-files'), 'active-files')
+  assert.equal(await project.projectEntryKind(root, 'active-files'), 'files')
+
+  await writeSkill(join(paths.projectDisabledSkillsDir(root), 'disabled-files'), 'disabled-files')
+  assert.equal(await project.projectEntryKind(root, 'disabled-files'), 'files')
+
+  await linkProjectSkill(root, 'active-link', target)
+  assert.equal(await project.projectEntryKind(root, 'active-link'), 'link')
+
+  await linkProjectSkill(root, 'disabled-link', target, false)
+  assert.equal(await project.projectEntryKind(root, 'disabled-link'), 'link')
+})
+
+test('projectEntryKind lets the active root win a mixed active/disabled conflict', async () => {
+  const root = await makeProject('entry-kind-mixed')
+  const source = await makeSourceDir(root)
+  const target = await writeSkill(source, 'target')
+
+  await writeSkill(project.projectSkillPath(root, 'files-win'), 'files-win')
+  await linkProjectSkill(root, 'files-win', target, false)
+  assert.equal(await project.projectEntryKind(root, 'files-win'), 'files')
+
+  await linkProjectSkill(root, 'link-win', target)
+  await writeSkill(join(paths.projectDisabledSkillsDir(root), 'link-win'), 'link-win')
+  assert.equal(await project.projectEntryKind(root, 'link-win'), 'link')
+})
+
 /** Stable hash of a directory tree: names, entry kinds and file bytes. */
 async function snapshotTree(dir: string): Promise<string> {
   const lines: string[] = []

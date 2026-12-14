@@ -11,7 +11,7 @@ This guide verifies:
 - `list --project`, `link --project <dir>`, `remove --project <name>...` and `doctor --project`;
 - `list --project --sources <csv|all>` and `link --project --from <source>` for the settled platform project sources (W1: Qoder, Trae, `.agents`; W2: CodeBuddy, Claude Code, Copilot, Cursor, opencode, Gemini, ZCode, Augment);
 - `enable --project` / `disable --project` for links, and the `--files` variant that moves a real directory between `.dsh/skills` and `.dsh/skills-disabled`;
-- the registered-workspace block: `GET /workspaces/list`, `GET /workspace/skills`, `POST /workspace/toggle`;
+- the registered-workspace block: `GET /workspaces/list`, `GET /workspace/project`, `GET /workspace/skills`, `POST /workspace/toggle`;
 - `list --all`, the human-only joined view with `overrides` / `shadowed` markers;
 - the four routes of the manual project folder and the panel section;
 - the invariants: **no manifest write, no copy or clone, and never a user-file deletion**.
@@ -72,7 +72,7 @@ Every command should exit 0. To check committed artifact freshness, run `git dif
 | `project-sources.test.ts` | W1/W2/W3 mapping/aliases/dedup and the per-source W2/W3 fixture; source states `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`; container semantics (`includeRoot:false`); flat `.md`, invalid and escaping skills; `linked` / `disabled` / `collision`; cross-source same-name; case-folded entries on case-insensitive filesystems; source-mode link plans refusing foreign links; a source tree that stays byte-for-byte unchanged |
 | `cli-project.test.ts` | The process-level chain: cwd root detection, `link --project` → `list --project` → `remove --project`, JSON purity, exit codes, no manifest created, user files refused, dangling `doctor` warning, `list --all`, bad explicit root, registry flags rejected, UNC refused, `--files` moving a real directory while refusing a link; `link --project --from` / `list --project --sources` including alias normalization, foreign-link refusal, unknown/missing source exit codes, and the unchanged report when `--sources` is absent |
 | `workspaces.test.ts` | `workspaceRegistryOf` on a missing/odd `ctx`; `listWorkspaces` row normalisation; `resolveWorkspaceTarget` refusing absolute paths, unregistered paths, missing rows and symlinked `.dsh` levels |
-| `workspace-routes.test.ts` | The three routes through a fake request/response: unavailability answers, the `workspace` query, toggle bodies, error status mapping |
+| `workspace-routes.test.ts` | The workspace routes through a fake request/response: unavailability answers, the `workspace` query, toggle bodies, error status mapping, and `/workspace/project` report shape, 14-source discovery, alias normalization and registered-subdirectory `projectRoot` resolution |
 | `args.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` parsing, the "root requires project" rule, `--files` requiring `--project`, `--from` requiring `--project`, mutual exclusions, project-mode flag/glob refusals |
 | `api.test.ts` | The four manual-folder routes: root validation, loopback and origin guards, preview vs `202` job, `confirm-required`, toggle, `404 not-found`, `409 not-a-link`/`collision`, `400 invalid-name`, UNC refusal; `?sources=` discovery (old shape without it, `all` CSV, alias normalization, `invalid-source`), source-mode preview/job (`sourceId`/`sourceAliases`), `ambiguous-target`, `no-source`, `unsafe-source`, `no-linkable-skills` |
 | `client-api.test.ts` | `projectList` URL encoding (unchanged without a source selection) and `sources=` query, `projectLink` preview/job bodies, `projectSourceLink` body, `projectRemove` confirm flag |
@@ -374,6 +374,7 @@ construction: the target must be a path the host registry already knows.
 | Route | Body / query | Answer |
 |---|---|---|
 | `GET /skills-nexus/workspaces/list` | — | `{ data: { available, items: [{ id, path, title, projectRoot, exists }] } }` |
+| `GET /skills-nexus/workspace/project` | `?workspace=<registered path>[&sources=<csv\|all>]` | `{ data: { workspace, projectRoot, folderSkills, entries, sources?, sourceSkills? } }` |
 | `GET /skills-nexus/workspace/skills` | `?workspace=<registered path>` | `{ data: { workspace, entries } }` |
 | `POST /skills-nexus/workspace/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, status } }` |
 
@@ -384,6 +385,13 @@ answers `400 invalid-workspace`, a path no registry row names answers
 `400 workspace-unregistered`, and a root whose `.dsh` / `.dsh/skills` /
 `.dsh/skills-disabled` level is a symlink or junction answers `409 unsafe-root`.
 A registry that throws on `list()` answers `500 registry-error`.
+
+`GET /workspace/project` runs the same project report as `/project/list` against
+the registered workspace's `projectRoot` (nearest `.git` ancestor) and returns
+the requested registered `workspace` beside it. Without `sources` the report has
+the old shape (`projectRoot`, `folderSkills`, `entries`); `sources=<csv|all>`
+adds `sources` / `sourceSkills` for the 14 supported platform project sources,
+and bad selections answer `400 invalid-source`.
 
 The toggle moves **real directories only**: a link there still answers HTTP 200,
 but with `status: 'not-files'` instead of `'enabled'` / `'disabled'` — links

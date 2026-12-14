@@ -4,6 +4,16 @@
 
 ## [Unreleased]
 
+**2026-12-14 · Added · registered workspace 项目报告路由（GET /workspace/project）**
+
+- **背景**：已登记工作区的 `load` 只调用 `listProjectFiles`，仅列出 `.dsh/skills{,-disabled}` 下的真实目录，看不到链接和 14 个平台项目来源；同一项目在手填 `project folder` 区却能看到完整报告，两个入口语义不一致。
+- **变更**：
+  - `GET /skills-nexus/workspace/project?workspace=<已登记路径>[&sources=<csv|all>]`：经 `projectGuard`（同源 + loopback）、注册表校验与 `.dsh` 链 symlink 检查后，以 `resolveWorkspaceTarget` 返回的 `projectRoot` 调用 `projectReport`；响应在原有报告形状上追加 `workspace`（请求的注册路径）。不带 `sources` 时不返回 `sources`/`sourceSkills`；`sources` 选择复用 `resolveProjectSourceSelection`，空值、未知来源、`all,qoder` 返回 `400 invalid-source`。
+  - `project.ts` 新增 `ProjectEntryKind` 与 `projectEntryKind(root, name)`：按 active 优先于 disabled 的顺序判定条目是 `link` 还是 `files`，为后续 workspace 启停分派提供统一判断。
+  - 旧 `GET /workspace/skills` 与 `POST /workspace/toggle` 行为保持不变。
+- **验证方式**：`test/workspace-routes.test.ts` 覆盖 503/400/409/403 拒绝、无 `sources` 旧形状、`sources=all` 的 14 来源与 `qoder` 技能、别名归一和非法选择、注册子目录回落到 `.git` 祖先 `projectRoot`；`test/project-sources.test.ts` 覆盖 `projectEntryKind` 的 active/disabled link 与 files、缺失、冲突与非法名。相关测试与 `npm run typecheck` 通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md` 同步。
+
 **2026-12-13 · Added · W3 项目来源映射（Kimi Code / Pi / Windsurf）**
 
 - **背景**：W1/W2 之后，`kimi-code`、`pi`、`windsurf` 仍是独立项目级目录但未纳入映射；`codex` 的 `.agents/skills` 与 `shared` 重合，`openclaw` 是工作区级，`workbuddy` 仍需确认路径，均不属于本次补齐范围。

@@ -1424,6 +1424,48 @@ export function createNexusRoutes(deps: NexusRouteDeps = {}): RouteSpec[] {
     res.end(JSON.stringify({ data: { available: true, items: rows } }))
   }
 
+  /** Resolve a registered workspace to its project root with the shared error dialect. */
+  async function workspaceProjectRootFor(
+    registry: WorkspaceRegistryLike,
+    requested: string,
+  ): Promise<string> {
+    const resolved = await resolveWorkspaceTarget(registry, requested)
+    if (resolved.ok) return resolved.path
+    if (resolved.reason === 'invalid-path') {
+      throw new HttpError(400, 'invalid-workspace', 'workspace must be an absolute path')
+    }
+    if (resolved.reason === 'unavailable') {
+      throw new HttpError(503, 'workspace-unavailable', 'host registry threw')
+    }
+    if (resolved.reason === 'unregistered') {
+      throw new HttpError(400, 'workspace-unregistered', 'workspace path not registered')
+    }
+    throw new HttpError(409, 'unsafe-root', '.dsh or its skills subdirs are a symlink — refusing to traverse')
+  }
+
+  async function workspaceProjectRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
+    if (!projectGuard(req, res, 'GET')) return
+    const registry = getRegistry()
+    if (!registry) throw new HttpError(503, 'workspace-unavailable', 'host workspace registry not available')
+    const query = queryOf(req)
+    const requested = query.get('workspace')
+    if (!requested) throw new HttpError(400, 'missing-field', 'workspace query required')
+    const root = await workspaceProjectRootFor(registry, requested)
+    const raw = query.get('sources')
+    if (raw === null) {
+      sendData(res, { workspace: requested, ...(await projectReport(root)) }, 'done')
+      return
+    }
+    const selection = projectSourceSelection(raw)
+    if ('error' in selection) {
+      throw new HttpError(400, 'invalid-source', {
+        message: selection.error,
+        valid: [...PROJECT_SOURCE_IDS],
+      })
+    }
+    sendData(res, { workspace: requested, ...(await projectReport(root, { sources: selection.configs })) }, 'done')
+  }
+
   async function workspaceSkillsRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
     const registry = getRegistry()
     if (!registry) throw new HttpError(503, 'workspace-unavailable', 'host workspace registry not available')
@@ -1487,5 +1529,6 @@ export function createNexusRoutes(deps: NexusRouteDeps = {}): RouteSpec[] {
     { kind: 'exact', path: '/skills-nexus/workspaces/list', handler: wrap(workspacesListRoute) },
     { kind: 'exact', path: '/skills-nexus/workspace/skills', handler: wrap(workspaceSkillsRoute) },
     { kind: 'exact', path: '/skills-nexus/workspace/toggle', handler: wrap(workspaceToggleRoute) },
+    { kind: 'exact', path: '/skills-nexus/workspace/project', handler: wrap(workspaceProjectRoute) },
   ]
 }
