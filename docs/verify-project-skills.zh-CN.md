@@ -332,13 +332,13 @@ junction 报告 `present: false, state: "unsafe"`（不是 `missing`），UNC �
 7. 你自己放进 `.dsh/skills` 的真实目录显示 `user files` 徽标，**没有 Switch、没有 remove**。
 8. 在 link 行点 **remove**：确认浮层写明只删链接；确认后该行消失，目标目录仍然存在。
 9. 修改项目文件夹：旧列表立即清空（不会残留上一个项目的行）。
-10. 打开**项目技能**页签：文件夹输入框**上方**的**已登记工作区（.dsh）**区块会自动读取注册表，按 title/path 逐行列出全部工作区，每行一个 **load** 按钮（没有下拉框；**refresh list** 用于重新读取注册表）。
+10. 打开**项目技能**页签：文件夹输入框**上方**的**已登记工作区（.dsh）**区块会自动读取注册表，按 title/path 逐行列出全部工作区，每行一个 **load** 按钮（没有下拉框；**refresh** 用于重新读取注册表）。
 11. 在某个 `.dsh/skills` 里有真实目录的工作区旁点 **load**。扫描只针对该工作区**已登记**的路径——不在注册表里的路径不会出现在这里（请改用下方文件夹输入框）。该行展开 **platform sources**（全部 14 个受支持来源按显示名分组，带 `source skill` / `linked` / `disabled` / `collision` / `invalid` / `flat .md` 标签）与 **project skills root**（链接与真实条目）。加载第二个工作区不会顺带扫描其他工作区。
 12. 工作区内存在 `<workspace>/.qoder/skills/<bundle>/SKILL.md` 时，展开的 **platform sources** 区显示 **Qoder / Qoder CN** 与 `.qoder/skills`；技能包行显示 `source skill` 并提供 **link**。点该 **link**：运行一个 `project-link` job，来源行变成 `linked` 且不再有 link 按钮，**project skills root** 下出现对应链接，来源 `SKILL.md` 原样保留。
 13. 关掉项目链接的 **Switch**：移到 `.dsh/skills-disabled`，来源行变成 `disabled`（仍无 link 按钮）；再打开链接移回 `.dsh/skills`。关掉/打开真实条目的 **Switch**：条目同样在 `.dsh/skills` 与 `.dsh/skills-disabled` 之间移动。
 14. 在 link 行点 **remove**：确认浮层写明只删链接；确认后该行消失，目标目录仍然存在。真实条目没有 **remove** 按钮，直接请求也会得到 `409 not-a-link`。
 15. 在一个没有 `.dsh`、也没有平台目录的工作区旁点 **load**：platform sources 仍逐来源显示 14 个 `missing`（正常发现报告，不是错误），project skills root 显示 `no entries in the project skills root yet.`。`collision` 行、`unsafe` 来源/技能与 `flat .md` 行都显示原因，且绝不提供 **link**。
-16. 在 DSH 里取消该工作区登记，然后点 **refresh list**：该行从面板消失。磁盘上的 `.dsh/skills-disabled/<name>` 仍然存在。重新登记同一个文件夹：该行重新出现且条目仍为禁用状态，打开 Switch 即可移回。这是设计行为——该文件夹是随项目保存的禁用状态，不是待清理的垃圾；nexus 不会自动清理它。
+16. 在 DSH 里取消该工作区登记，然后点 **refresh**：该行从面板消失。磁盘上的 `.dsh/skills-disabled/<name>` 仍然存在。重新登记同一个文件夹：该行重新出现且条目仍为禁用状态，打开 Switch 即可移回。这是设计行为——该文件夹是随项目保存的禁用状态，不是待清理的垃圾；nexus 不会自动清理它。
 17. 在 headless 宿主（没有 `@deepseek-ai/dsh-web-app`）上，自动探测返回 `available: false` 并给出说明；手填文件夹照常可用，且不会静默回退到未登记路径。新客户端遇到旧服务端对 `/workspace/project` 返回 `404` 时，回退到旧仅真实目录列表并隐藏平台来源区。
 18. 在手填文件夹区存在 `<project>/.qoder/skills/<bundle>/SKILL.md` 时点 **refresh**：folder skills 与 project skills root 之间出现 **platform sources** 区，按 **Qoder / Qoder CN** 分组并显示相对路径 `.qoder/skills`；技能包行显示 `source skill` 并提供 **link**。
 19. 点该 **link**：运行一个 `project-link` job，来源行变成 `linked` 且不再有 link 按钮，project skills root 下出现对应链接，来源 `SKILL.md` 原样保留。

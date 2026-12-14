@@ -1688,9 +1688,12 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
         className={css.tabPanel}
       >
         <p className={css.lede}>
-          Skills in a project folder and the links under its{' '}
-          <code>.dsh/skills</code>. Read-only unless you link or remove a link:
-          nexus never edits a skill file and never deletes user content.
+          Folder skills, entries under <code>.dsh/skills</code> and{' '}
+          <code>.dsh/skills-disabled</code>, and read-only platform project
+          sources. Link, toggle and remove manage entries only inside{' '}
+          <code>.dsh</code>; remove deletes only a project link, never its
+          target, and nexus never edits a skill file, writes into a platform
+          source, or deletes user content.
         </p>
 
         {/* ============ Host-registered workspace block (独立 state) ============ */}
@@ -1718,7 +1721,7 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                 <p className={css.hint}>
                   {workspaces.length === 0
                     ? 'no registered workspaces on this host'
-                    : `${workspaces.length} registered workspace${workspaces.length === 1 ? '' : 's'} — load one at a time to scan its project skills root and supported platform sources`}
+                    : `${workspaces.length} registered workspace${workspaces.length === 1 ? '' : 's'} — load one at a time to scan its .dsh entries and platform sources`}
                 </p>
                 <Button
                   type="button"
@@ -1726,7 +1729,7 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                   onClick={() => void loadWorkspaces()}
                   disabled={workspaceBusy}
                 >
-                  {workspaceBusy ? '…' : 'refresh list'}
+                  {workspaceBusy ? '…' : 'refresh'}
                 </Button>
               </div>
               {workspaceError !== null && (

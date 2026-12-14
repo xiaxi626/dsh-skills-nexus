@@ -140,6 +140,13 @@ test('the static first paint still offers the explicit load-workspaces affordanc
   assert.match(html, /only available on the DSH web profile/)
 })
 
+test('the project tab lede describes platform sources and the read-only boundary', () => {
+  const html = renderToStaticMarkup(<NexusPanel api={mountApi()} />)
+  assert.match(html, /read-only platform project sources/)
+  assert.match(html, /remove deletes only a project link/)
+  assert.doesNotMatch(html, /Read-only unless you link or remove a link/)
+})
+
 test('the manual project folder input and its hint are untouched', () => {
   const html = renderToStaticMarkup(<NexusPanel api={mountApi()} />)
   assert.match(html, /aria-label="project root"/)
