@@ -1767,27 +1767,25 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                             onToggleEntry={onToggleWorkspaceEntry}
                             onRemoveEntry={onRemoveWorkspaceEntry}
                           />
+                        ) : workspaceEntries.length > 0 ? (
+                          <ul className={css.entries}>
+                            {workspaceEntries.map((entry) => (
+                              <li
+                                key={`${entry.name}:${entry.enabled}`}
+                                className={css.entryRow}
+                              >
+                                <WorkspaceSkillRow
+                                  entry={entry}
+                                  busy={workspaceBusy}
+                                  onToggle={toggleWorkspaceFile}
+                                />
+                              </li>
+                            ))}
+                          </ul>
                         ) : workspaceProjectError === null ? (
-                          workspaceEntries.length === 0 ? (
-                            <p className={css.empty}>
-                              no real directories under the project skills root.
-                            </p>
-                          ) : (
-                            <ul className={css.entries}>
-                              {workspaceEntries.map((entry) => (
-                                <li
-                                  key={`${entry.name}:${entry.enabled}`}
-                                  className={css.entryRow}
-                                >
-                                  <WorkspaceSkillRow
-                                    entry={entry}
-                                    busy={workspaceBusy}
-                                    onToggle={toggleWorkspaceFile}
-                                  />
-                                </li>
-                              ))}
-                            </ul>
-                          )
+                          <p className={css.empty}>
+                            no real directories under the project skills root.
+                          </p>
                         ) : null)}
                     </li>
                   ))}
