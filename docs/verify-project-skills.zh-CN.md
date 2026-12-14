@@ -333,7 +333,7 @@ junction 报告 `present: false, state: "unsafe"`（不是 `missing`），UNC �
 8. 在 link 行点 **remove**：确认浮层写明只删链接；确认后该行消失，目标目录仍然存在。
 9. 修改项目文件夹：旧列表立即清空（不会残留上一个项目的行）。
 10. 打开**项目技能**页签：文件夹输入框**上方**的**已登记工作区（.dsh）**区块会自动读取注册表，按 title/path 逐行列出全部工作区，每行一个 **load** 按钮（没有下拉框；**refresh** 用于重新读取注册表）。
-11. 在某个 `.dsh/skills` 里有真实目录的工作区旁点 **load**。扫描只针对该工作区**已登记**的路径——不在注册表里的路径不会出现在这里（请改用下方文件夹输入框）。该行展开 **platform sources**（全部 14 个受支持来源按显示名分组，带 `source skill` / `linked` / `disabled` / `collision` / `invalid` / `flat .md` 标签）与 **project skills root**（链接与真实条目）。加载第二个工作区不会顺带扫描其他工作区。
+11. 在某个 `.dsh/skills` 里有真实目录的工作区旁点 **load**。扫描只针对该工作区**已登记**的路径——不在注册表里的路径不会出现在这里（请改用下方文件夹输入框）。该行展开为 **workspace details** 折叠区（左侧原生三角形），内含 **platform sources**（全部 14 个受支持来源按显示名分组，带 `source skill` / `linked` / `disabled` / `collision` / `invalid` / `flat .md` 标签）与 **project skills root**（链接与真实条目）。操作完点击三角形即可收起报告，再点一次重新打开。加载第二个工作区不会顺带扫描其他工作区。
 12. 工作区内存在 `<workspace>/.qoder/skills/<bundle>/SKILL.md` 时，展开的 **platform sources** 区显示 **Qoder / Qoder CN** 与 `.qoder/skills`；技能包行显示 `source skill` 并提供 **link**。点该 **link**：运行一个 `project-link` job，来源行变成 `linked` 且不再有 link 按钮，**project skills root** 下出现对应链接，来源 `SKILL.md` 原样保留。
 13. 关掉项目链接的 **Switch**：移到 `.dsh/skills-disabled`，来源行变成 `disabled`（仍无 link 按钮）；再打开链接移回 `.dsh/skills`。关掉/打开真实条目的 **Switch**：条目同样在 `.dsh/skills` 与 `.dsh/skills-disabled` 之间移动。
 14. 在 link 行点 **remove**：确认浮层写明只删链接；确认后该行消失，目标目录仍然存在。真实条目没有 **remove** 按钮，直接请求也会得到 `409 not-a-link`。

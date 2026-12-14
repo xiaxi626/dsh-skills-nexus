@@ -365,6 +365,7 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
   const [workspaceAvailable, setWorkspaceAvailable] = useState<boolean | null>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([])
   const [workspacePath, setWorkspacePath] = useState('')
+  const [workspaceDetailsOpen, setWorkspaceDetailsOpen] = useState(false)
   const [workspaceReport, setWorkspaceReport] = useState<WorkspaceProjectReport | null>(null)
   const [workspaceEntries, setWorkspaceEntries] = useState<ProjectFileEntry[]>([])
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
@@ -790,6 +791,7 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
       const env = await api.workspaceProject(path, 'all')
       if (!alive.current) return
       setWorkspacePath(path)
+      setWorkspaceDetailsOpen(true)
       setWorkspaceReport(env.data)
       setWorkspaceEntries([])
       setWorkspaceProjectError(null)
@@ -800,6 +802,7 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
           const legacy = await api.workspaceSkills(path)
           if (!alive.current) return
           setWorkspacePath(path)
+          setWorkspaceDetailsOpen(true)
           setWorkspaceReport(null)
           setWorkspaceEntries(legacy.data.entries)
           setWorkspaceProjectError(null)
@@ -1761,35 +1764,45 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                           {workspaceLoadingPath === w.path ? '…' : 'load'}
                         </Button>
                       </div>
-                      {workspacePath === w.path &&
-                        (workspaceReport !== null ? (
-                          <WorkspaceProjectView
-                            report={workspaceReport}
-                            busy={workspaceBusy}
-                            onLinkSource={onLinkWorkspaceSource}
-                            onToggleEntry={onToggleWorkspaceEntry}
-                            onRemoveEntry={onRemoveWorkspaceEntry}
-                          />
-                        ) : workspaceEntries.length > 0 ? (
-                          <ul className={css.entries}>
-                            {workspaceEntries.map((entry) => (
-                              <li
-                                key={`${entry.name}:${entry.enabled}`}
-                                className={css.entryRow}
-                              >
-                                <WorkspaceSkillRow
-                                  entry={entry}
-                                  busy={workspaceBusy}
-                                  onToggle={toggleWorkspaceFile}
-                                />
-                              </li>
-                            ))}
-                          </ul>
-                        ) : workspaceProjectError === null ? (
-                          <p className={css.empty}>
-                            no real directories under the project skills root.
-                          </p>
-                        ) : null)}
+                      {workspacePath === w.path && (
+                        <details
+                          className={css.workspaceDetails}
+                          open={workspaceDetailsOpen}
+                          onToggle={(e: ChangeEvent<HTMLDetailsElement>) =>
+                            setWorkspaceDetailsOpen(e.currentTarget.open)
+                          }
+                        >
+                          <summary>workspace details</summary>
+                          {workspaceReport !== null ? (
+                            <WorkspaceProjectView
+                              report={workspaceReport}
+                              busy={workspaceBusy}
+                              onLinkSource={onLinkWorkspaceSource}
+                              onToggleEntry={onToggleWorkspaceEntry}
+                              onRemoveEntry={onRemoveWorkspaceEntry}
+                            />
+                          ) : workspaceEntries.length > 0 ? (
+                            <ul className={css.entries}>
+                              {workspaceEntries.map((entry) => (
+                                <li
+                                  key={`${entry.name}:${entry.enabled}`}
+                                  className={css.entryRow}
+                                >
+                                  <WorkspaceSkillRow
+                                    entry={entry}
+                                    busy={workspaceBusy}
+                                    onToggle={toggleWorkspaceFile}
+                                  />
+                                </li>
+                              ))}
+                            </ul>
+                          ) : workspaceProjectError === null ? (
+                            <p className={css.empty}>
+                              no real directories under the project skills root.
+                            </p>
+                          ) : null}
+                        </details>
+                      )}
                     </li>
                   ))}
                 </ul>

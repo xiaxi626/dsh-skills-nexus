@@ -618,7 +618,10 @@ on demand:
 - Every registered workspace is listed by title/path with its own **load**
   button. Loading one scans only the **path registered for that workspace**,
   one workspace at a time — an unregistered directory cannot be listed here;
-  use the manual folder input below instead. The report resolves that path to
+  use the manual folder input below instead. The expanded report sits under a
+  native **workspace details** disclosure; click the triangle on its left to
+  tuck it away after operating and click again to reopen it. The report
+  resolves that path to
   its `projectRoot` (nearest `.git` ancestor) and shows the full project report:
   the **project skills root** (links and real entries) plus all 14 supported
   **platform sources**, grouped with `ready` / `missing` / `unsafe` / duplicate

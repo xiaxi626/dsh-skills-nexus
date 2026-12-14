@@ -438,7 +438,8 @@ dsh-skills-nexus adopt daily-trend-writer --url github:owner/repo --subdir skill
 
 - 所有已登记工作区按 title/path 逐行列出，每行一个 **load** 按钮；加载某个工作区
   时只扫描**该工作区登记的路径**，一次只加载一个——不在注册表里的目录不会出现在这里，
-  请改用下方的手填输入框。报告把该路径解析到 `projectRoot`（最近的 `.git` 祖先），
+  请改用下方的手填输入框。展开的报告收在原生 **workspace details** 折叠区里；操作完
+  点击左侧的三角形即可收起，再点一次重新打开。报告把该路径解析到 `projectRoot`（最近的 `.git` 祖先），
   展示完整项目报告：**project skills root**（链接与真实条目）以及全部 14 个受支持
   **platform sources**，按来源分组显示 `ready` / `missing` / `unsafe` / duplicate 状态，
   逐技能显示 `source skill` / `linked` / `disabled` / `collision` / `invalid` / `flat .md` 标签。

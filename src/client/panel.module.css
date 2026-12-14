@@ -224,6 +224,20 @@
   padding: 2px 0;
 }
 
+/* Native disclosure triangle for a loaded workspace's report. */
+.workspaceDetails {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.workspaceDetails > summary {
+  cursor: pointer;
+  padding: 2px 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
 .optionalGrid {
   display: flex;
   gap: 10px;

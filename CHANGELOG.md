@@ -4,6 +4,15 @@
 
 ## [Unreleased]
 
+**2026-12-14 · Changed · registered workspace 报告可折叠与文案统一**
+
+- **背景**：registered workspace 的 `load` 会展开大量平台来源与 project skills root 信息，操作结束后缺少收纳方式；项目页顶部说明仍只描述手填项目文件夹，registry 按钮文案也与手填区的 `refresh` 不一致。
+- **变更**：
+  - workspace 报告改用原生 `<details>` / `<summary>workspace details</summary>` 收纳，保留与 `optional: name / ref / subdir` 相同的左侧三角标记；`load` 始终用于加载/重新读取并展开报告，操作后点击三角可收起或重新展开，当前工作区状态不丢失。
+  - 项目页顶部说明改为覆盖 folder skills、`.dsh/skills{,-disabled}` 条目与只读平台项目来源，并明确 remove 只删除项目链接、不改来源或用户内容；工作区提示精简为 `.dsh entries and platform sources`，registry 按钮从 `refresh list` 改为 `refresh`，相关双语文档同步。
+- **验证方式**：`test/panel-workspaces.test.tsx` 增加项目页说明文案断言；`npm run typecheck`、`npm run lint`、`npm run test:build`、`npm run build:client` 与完整 `npm test`（1075 pass / 0 fail / 9 skipped）通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 同步。
+
 **2026-12-14 · Added · 面板 registered workspace 管理平台项目来源**
 
 - **背景**：registered workspace 的 `load` 此前只列真实目录，与手填 project folder 区的完整来源发现/链接能力不一致；新路由就绪后面板需要切换到 `/workspace/project*` 并在 workspace 区域提供完整的来源、链接与启停界面。
