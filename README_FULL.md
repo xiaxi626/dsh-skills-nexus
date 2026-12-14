@@ -566,8 +566,9 @@ From the panel you can:
   `.dsh/skills-disabled` and leaves its target untouched — plus **Remove**;
   `user files` rows have no remove action. The typed folder lasts for the
   session and is never stored. Above this form, an independent **Registered
-  workspaces** section reads the host registry and toggles real directories,
-  as described below;
+  workspaces** section reads the host registry and shows the same project
+  report — project skills root plus supported platform sources — with link,
+  toggle and confirmed remove actions, as described below;
 - manage **external entries** (created by CLI `link trae-cn` / `link trae` / `link qoder` / `link qoder-cn` / `link codebuddy` / `link workbuddy`) alongside
   git-managed ones — the panel displays them with a `linked directory` tag,
   shows their external path, and supports enable/disable and remove (which
@@ -617,21 +618,34 @@ on demand:
 - Every registered workspace is listed by title/path with its own **load**
   button. Loading one scans only the **path registered for that workspace**,
   one workspace at a time — an unregistered directory cannot be listed here;
-  use the manual folder input below instead.
-- The section lists only **real directories** under `.dsh/skills` and
-  `.dsh/skills-disabled`, each with an enable/disable **Switch** (`active dir`
-  / `disabled dir`). Links do not appear here—they belong to the link channel
-  below.
-- Disabling a real entry renames it into `.dsh/skills-disabled/`, so the
-  disabled state is stored **with the project**, not in a separate state file.
-  Unregistering the workspace leaves that folder in place; re-registering the
-  same path restores the previous disabled state. nexus never deletes it
-  automatically — remove the folder yourself if you no longer need it, or add
-  `.dsh/skills-disabled/` to `.gitignore`.
+  use the manual folder input below instead. The report resolves that path to
+  its `projectRoot` (nearest `.git` ancestor) and shows the full project report:
+  the **project skills root** (links and real entries) plus all 14 supported
+  **platform sources**, grouped with `ready` / `missing` / `unsafe` / duplicate
+  states and per-skill `source skill` / `linked` / `disabled` / `collision` /
+  `invalid` / `flat .md` tags.
+- Platform sources are read-only discovery. An available row's **link** applies
+  to the whole source (a `project-link` job); the source `SKILL.md` and its
+  directory are never modified, and the link appears under the project skills
+  root. Existing links and disabled rows have no link button.
+- The **project skills root** section lists both links and real directories or
+  files from `.dsh/skills` and `.dsh/skills-disabled`. Every row has an
+  enable/disable **Switch**; disabling moves a link or a real entry into
+  `.dsh/skills-disabled/`, and enabling moves it back. Only `link` rows offer
+  **remove**, which asks for confirmation and deletes just the link — its target
+  directory is untouched. Real entries and platform source directories are never
+  deleted or edited.
+- Disabling an entry stores the state **with the project** in
+  `.dsh/skills-disabled/`, not in a separate state file. Unregistering the
+  workspace leaves that folder in place; re-registering the same path restores
+  the previous disabled state. nexus never deletes it automatically — remove
+  the folder yourself if you no longer need it, or add `.dsh/skills-disabled/`
+  to `.gitignore`.
 - Authorization is explicit: the path must be registered and still exist, and
   none of the project root's `.dsh`, `.dsh/skills` or `.dsh/skills-disabled`
-  levels may be a symlink or junction. The only write is one `rename`; directory
-  contents and the manifest remain untouched.
+  levels may be a symlink or junction. Writes stay under
+  `.dsh/skills{,-disabled}`; directory contents and the manifest remain
+  untouched.
 
 The corresponding internal routes (panel plumbing, not stable machine
 interfaces) are:
@@ -647,10 +661,13 @@ interfaces) are:
 | `POST /skills-nexus/workspace/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, status } }` |
 
 On a headless host without a workspace registry, the list returns
-`available: false`; the skills and toggle routes return
+`available: false`; the other workspace routes return
 `503 workspace-unavailable`. The panel explains this instead of silently
-falling back to an unregistered path. Toggling a link through the workspace
-route reports `status: 'not-files'` and directs the user to the link channel.
+falling back to an unregistered path. The new panel uses the
+`/workspace/project*` routes and falls back to the legacy `/workspace/skills`
+real-directories-only view when an older server answers 404; the legacy
+`/workspace/toggle` route stays unchanged and reports `status: 'not-files'` for
+links.
 
 **Hot reload.** Link changes are picked up by the official filesystem
 provider's watcher, so panel operations take effect in the running host

@@ -43,7 +43,7 @@
 import type { ReactElement } from 'react';
 import type { StateDotState } from '@deepseek-ai/dsh-client-ui-primitives';
 import { matchesQuery } from '../filter.js';
-import type { DoctorReport, Job, ListEntry, NexusApi, ProjectFolderSkill, ProjectFileEntry, ProjectSkillEntry, ProjectSourceSkill } from './api.js';
+import type { DoctorReport, Job, ListEntry, NexusApi, ProjectFolderSkill, ProjectFileEntry, ProjectSkillEntry, ProjectSourceInfo, ProjectSourceSkill, WorkspaceProjectReport } from './api.js';
 /** Map route errors to one-line user-readable text (codes are the route contract). */
 export declare function errorText(err: unknown): string;
 /**
@@ -84,6 +84,42 @@ interface WorkspaceSkillRowProps {
  * the static render test.
  */
 export declare function WorkspaceSkillRow({ entry, busy, onToggle, }: WorkspaceSkillRowProps): ReactElement;
+interface WorkspaceSourceGroupProps {
+    source: ProjectSourceInfo;
+    skills: ProjectSourceSkill[];
+    busy: boolean;
+    onLink: (skill: ProjectSourceSkill) => void;
+}
+/**
+ * One platform-source group inside the registered-workspace report. Pure
+ * props → markup, exported for the static render test.
+ */
+export declare function WorkspaceSourceGroup({ source, skills, busy, onLink, }: WorkspaceSourceGroupProps): ReactElement;
+interface ProjectEntryRowProps {
+    entry: ProjectSkillEntry;
+    busy: boolean;
+    onToggle: (entry: ProjectSkillEntry) => void;
+    onRemove?: (entry: ProjectSkillEntry) => void;
+}
+/**
+ * One entry in the workspace project-skills-root view: both links and real
+ * entries get a Switch, while only links get a remove action. Exported for the
+ * static render test.
+ */
+export declare function ProjectEntryRow({ entry, busy, onToggle, onRemove, }: ProjectEntryRowProps): ReactElement;
+interface WorkspaceProjectViewProps {
+    report: WorkspaceProjectReport;
+    busy: boolean;
+    onLinkSource: (skill: ProjectSourceSkill) => void;
+    onToggleEntry: (entry: ProjectSkillEntry) => void;
+    onRemoveEntry: (entry: ProjectSkillEntry) => void;
+}
+/**
+ * The registered-workspace project view: grouped platform sources plus the
+ * project skills root (links and real entries). Exported for static render
+ * tests; the panel supplies the handlers.
+ */
+export declare function WorkspaceProjectView({ report, busy, onLinkSource, onToggleEntry, onRemoveEntry, }: WorkspaceProjectViewProps): ReactElement;
 interface ProjectSkillRowProps {
     entry: ProjectSkillEntry;
     busy: boolean;

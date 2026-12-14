@@ -415,7 +415,8 @@ dsh-skills-nexus adopt daily-trend-writer --url github:owner/repo --subdir skill
   页签会列出该文件夹自身的技能（解析后的名称/描述，逐行提供 **link**），以及
   `.dsh/skills` 下的条目（链接 vs 用户文件）。链接行带启停 **Switch**——停用会把链接移到
   `.dsh/skills-disabled`，目标目录不动——以及 **remove**；`user files` 行只读。手填的根按
-  会话有效、不持久化；它上方另有一个**已登记工作区（.dsh）**区块，读取宿主注册表（见下）；
+  会话有效、不持久化；它上方另有一个**已登记工作区（.dsh）**区块，读取宿主注册表并展示
+  同一份项目报告——project skills root 加全部受支持平台来源——提供 link、启停与确认后 remove（见下）；
 - 管理**外部条目**（由 CLI `link trae-cn` / `link trae` / `link qoder` / `link qoder-cn` / `link codebuddy` / `link workbuddy` 创建）——面板以 `linked directory` 标签显示它们及其外部路径，支持启用/禁用和删除（删除只移除链接，不碰用户目录）；
 - 带 `groupPath` 的条目（如来自 `link trae-cn`）渲染在可折叠的 L1 组头下，带组级 Switch（✓/○/◐ 表示 on/off/mixed）——切换组 Switch 批量启用或禁用该组所有条目；
 - 在工具栏过滤列表——搜索框按名字或 url 匹配；右侧的徽标在有待更新条目时显示待更新数量，并常驻显示已注册技能总数；
@@ -437,16 +438,21 @@ dsh-skills-nexus adopt daily-trend-writer --url github:owner/repo --subdir skill
 
 - 所有已登记工作区按 title/path 逐行列出，每行一个 **load** 按钮；加载某个工作区
   时只扫描**该工作区登记的路径**，一次只加载一个——不在注册表里的目录不会出现在这里，
-  请改用下方的手填输入框。
-- 区块只列 `.dsh/skills` 与 `.dsh/skills-disabled` 下的**真实目录**，每行一个启停
-  **Switch**（`active dir` / `disabled dir`）。链接不在这里出现——它们属于下方的链接通道。
-- 停用真实条目会把它 rename 到 `.dsh/skills-disabled/`，所以禁用状态**随项目保存**，
-  不是独立的状态文件。DSH 取消工作区登记后该目录仍留在原处；重新登记同一路径即可恢复
-  之前的禁用状态。nexus 不会自动删除它——不需要时请自行删除该目录，或把
-  `.dsh/skills-disabled/` 加进 `.gitignore`。
+  请改用下方的手填输入框。报告把该路径解析到 `projectRoot`（最近的 `.git` 祖先），
+  展示完整项目报告：**project skills root**（链接与真实条目）以及全部 14 个受支持
+  **platform sources**，按来源分组显示 `ready` / `missing` / `unsafe` / duplicate 状态，
+  逐技能显示 `source skill` / `linked` / `disabled` / `collision` / `invalid` / `flat .md` 标签。
+- 平台来源是只读发现。`available` 行的 **link** 作用于整个来源（`project-link` job），
+  来源 `SKILL.md` 与目录绝不修改，链接出现在 project skills root 下；已有链接与 disabled 行没有 link 按钮。
+- **project skills root** 区同时列出 `.dsh/skills` 与 `.dsh/skills-disabled` 下的链接和真实目录/文件。
+  每行都有启停 **Switch**：停用把链接或真实条目移到 `.dsh/skills-disabled/`，启用再移回。
+  只有 `link` 行提供 **remove**，经确认后只删除链接，目标目录保持不动；真实条目与平台来源目录绝不删除或编辑。
+- 停用条目会把状态保存在项目内的 `.dsh/skills-disabled/`，不是独立的状态文件。DSH 取消工作区
+  登记后该目录仍留在原处；重新登记同一路径即可恢复之前的禁用状态。nexus 不会自动删除它——
+  不需要时请自行删除该目录，或把 `.dsh/skills-disabled/` 加进 `.gitignore`。
 - 授权是显式的：路径必须已登记、目录仍存在，且项目根的 `.dsh` / `.dsh/skills` /
-  `.dsh/skills-disabled` 任一层不得是符号链接或 junction。写操作只有一次 `rename`，
-  不触碰目录内容，也不写 manifest。
+  `.dsh/skills-disabled` 任一层不得是符号链接或 junction。写入只发生在
+  `.dsh/skills{,-disabled}` 下，不触碰目录内容，也不写 manifest。
 
 对应内部路由（面板管道，不是稳定机器接口）：
 
@@ -460,9 +466,10 @@ dsh-skills-nexus adopt daily-trend-writer --url github:owner/repo --subdir skill
 | `GET /skills-nexus/workspace/skills` | `?workspace=<已登记路径>` | `{ data: { workspace, entries[] } }` |
 | `POST /skills-nexus/workspace/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, status } }` |
 
-没有 workspace 注册表的 headless 宿主上，列表返回 `available: false`，两条写入路由返回
-`503 workspace-unavailable`；面板会显示说明，不会静默回退到未登记路径。toggle 遇到链接
-返回 `status: 'not-files'`，提示改用链接通道。
+没有 workspace 注册表的 headless 宿主上，列表返回 `available: false`，其余工作区路由返回
+`503 workspace-unavailable`；面板会显示说明，不会静默回退到未登记路径。新面板使用
+`/workspace/project*` 路由；旧服务端对该路由返回 404 时，面板回退到旧 `/workspace/skills`
+的仅真实目录视图。旧 `/workspace/toggle` 行为不变，遇到链接返回 `status: 'not-files'`。
 
 **热加载。** 链接变化由官方 filesystem provider 的 watcher 拾取，面板操作在稳定窗口内即对运行中的宿主生效——无需重启。宿主未启用 watcher 时，面板会明说该变更在下次宿主启动时生效。
 

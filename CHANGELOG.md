@@ -4,6 +4,17 @@
 
 ## [Unreleased]
 
+**2026-12-14 · Added · 面板 registered workspace 管理平台项目来源**
+
+- **背景**：registered workspace 的 `load` 此前只列真实目录，与手填 project folder 区的完整来源发现/链接能力不一致；新路由就绪后面板需要切换到 `/workspace/project*` 并在 workspace 区域提供完整的来源、链接与启停界面。
+- **变更**：
+  - `src/client/panel.tsx` 的 workspace 加载改为 `api.workspaceProject(path, 'all')`，保存 `workspaceReport` 与 `workspaceProjectError`；若服务端仍是旧版本（404），自动回退到旧 `workspaceSkills`，仅展示真实目录并隐藏平台来源区。
+  - workspace 区域在选中工作区行下渲染 `WorkspaceProjectView`：按 `report.sources` 顺序输出 14 个支持来源分组（`WorkspaceSourceGroup` + 复用 `ProjectSourceSkillRow`），仅 `available` 且 `linkable` 行提供 **link**（调用 `workspaceProjectSourceLink`、复用 `pollJob` 跟踪 `project-link` job 后重新加载报告）。
+  - **project skills root** 区展示链接与真实条目：新增 `ProjectEntryRow`，两类条目都有 **Switch**（调用 `workspaceProjectToggle`，由服务端按 `kind` 分派 link/files），只有链接行提供 **remove**（经 `RiskConfirmation` 确认后调用 `workspaceProjectRemove`）；真实条目与来源目录保持只读，删除仍只删链接。
+  - workspace 提示文案从 “scan its real .dsh entries” 改为 “scan its project skills root and supported platform sources”；保留旧 `WorkspaceSkillRow` 导出与回退渲染以兼容旧宿主和既有静态测试。
+- **验证方式**：`test/panel-workspaces.test.tsx` 保留原有分组/分隔线/首屏/`WorkspaceSkillRow` 断言，新增 `WorkspaceProjectView` / `WorkspaceSourceGroup` / `ProjectEntryRow` 静态渲染断言（来源分组、仅 available 行有 link、linked/disabled 无 link、link 行 Switch+remove、files 行仅 Switch、来源/skill 原因展示）；相关测试、`npm run typecheck`、`npm run test:build` 通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 同步。
+
 **2026-12-14 · Added · registered workspace 平台来源链接、启停与删除路由**
 
 - **背景**：`GET /workspace/project` 已能发现注册工作区的平台来源，但 workspace 区域还不能把这些来源 link 进 `.dsh/skills`，也不能区分 link/真实目录做启停或删除 project link；客户端也缺少对应方法。
