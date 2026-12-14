@@ -249,7 +249,10 @@ dsh-skills-nexus link trae-cn --force               # 冲突时替换已有条�
 形状不变）；`POST /project/link { root, source }` 链接单个来源。未知 ID 返回
 `400 invalid-source`，目录缺失返回 `400 no-source`，来源根逃出项目返回
 `400 unsafe-source`；只读报告会把同样的逃逸记为 `sources[].state = "unsafe"`，不会跟随。
-CLI、HTTP 与面板共用同一个计划器，三者的计划不会漂移。
+CLI、HTTP 与面板共用同一个计划器，三者的计划不会漂移。已登记工作区入口通过
+`GET /workspace/project?sources=` 复用同一套发现，并通过
+`POST /workspace/project/link { workspace, source }` 链接单个来源；来源目录保持只读，
+写入目标仍只有 `.dsh/skills{,-disabled}`。
 
 | 平台（source） | 项目级技能文件夹 | 用户级技能文件夹（对照） |
 |---|---|---|

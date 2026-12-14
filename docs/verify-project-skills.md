@@ -72,10 +72,10 @@ Every command should exit 0. To check committed artifact freshness, run `git dif
 | `project-sources.test.ts` | W1/W2/W3 mapping/aliases/dedup and the per-source W2/W3 fixture; source states `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`; container semantics (`includeRoot:false`); flat `.md`, invalid and escaping skills; `linked` / `disabled` / `collision`; cross-source same-name; case-folded entries on case-insensitive filesystems; source-mode link plans refusing foreign links; a source tree that stays byte-for-byte unchanged |
 | `cli-project.test.ts` | The process-level chain: cwd root detection, `link --project` → `list --project` → `remove --project`, JSON purity, exit codes, no manifest created, user files refused, dangling `doctor` warning, `list --all`, bad explicit root, registry flags rejected, UNC refused, `--files` moving a real directory while refusing a link; `link --project --from` / `list --project --sources` including alias normalization, foreign-link refusal, unknown/missing source exit codes, and the unchanged report when `--sources` is absent |
 | `workspaces.test.ts` | `workspaceRegistryOf` on a missing/odd `ctx`; `listWorkspaces` row normalisation; `resolveWorkspaceTarget` refusing absolute paths, unregistered paths, missing rows and symlinked `.dsh` levels |
-| `workspace-routes.test.ts` | The workspace routes through a fake request/response: unavailability answers, the `workspace` query, toggle bodies, error status mapping, and `/workspace/project` report shape, 14-source discovery, alias normalization and registered-subdirectory `projectRoot` resolution |
+| `workspace-routes.test.ts` | The workspace routes through a fake request/response: unavailability answers, the `workspace` query, toggle bodies, error status mapping, `/workspace/project` report shape, 14-source discovery, alias normalization and registered-subdirectory `projectRoot` resolution, plus `/workspace/project/link` preview/job/validation/escape guards, kind-dispatched link/files toggle, and confirm-gated link-only removal |
 | `args.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` parsing, the "root requires project" rule, `--files` requiring `--project`, `--from` requiring `--project`, mutual exclusions, project-mode flag/glob refusals |
 | `api.test.ts` | The four manual-folder routes: root validation, loopback and origin guards, preview vs `202` job, `confirm-required`, toggle, `404 not-found`, `409 not-a-link`/`collision`, `400 invalid-name`, UNC refusal; `?sources=` discovery (old shape without it, `all` CSV, alias normalization, `invalid-source`), source-mode preview/job (`sourceId`/`sourceAliases`), `ambiguous-target`, `no-source`, `unsafe-source`, `no-linkable-skills` |
-| `client-api.test.ts` | `projectList` URL encoding (unchanged without a source selection) and `sources=` query, `projectLink` preview/job bodies, `projectSourceLink` body, `projectRemove` confirm flag |
+| `client-api.test.ts` | `projectList` URL encoding (unchanged without a source selection) and `sources=` query, `projectLink` preview/job bodies, `projectSourceLink` body, `projectRemove` confirm flag; workspace project report query/selection, link/toggle/remove request bodies and unchanged legacy workspace requests |
 | `panel-render.test.tsx` | The project section renders its root input and gated form; a `link` row has `remove`, a `user files` row never does; a dangling row shows the `dangling` badge; `ProjectSourceSkillRow` tags `available`/`linked`/`disabled`/`collision`/`invalid`/`unsafe`/`flat .md` and offers `link` only on an available row |
 | `panel-workspaces.test.tsx` | The registered-workspace block comes first with an `<hr/>` divider, the manual block and its hint are unchanged, and `WorkspaceSkillRow` offers only a switch (`active dir` / `disabled dir`) |
 | `completions.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` offered by all four templates; the `--project-root` value is skipped when counting positionals |
@@ -375,6 +375,9 @@ construction: the target must be a path the host registry already knows.
 |---|---|---|
 | `GET /skills-nexus/workspaces/list` | — | `{ data: { available, items: [{ id, path, title, projectRoot, exists }] } }` |
 | `GET /skills-nexus/workspace/project` | `?workspace=<registered path>[&sources=<csv\|all>]` | `{ data: { workspace, projectRoot, folderSkills, entries, sources?, sourceSkills? } }` |
+| `POST /skills-nexus/workspace/project/link` | `{ workspace, source, confirm? }` | preview `{ projectRoot, source, sourceId, sourceAliases, results }`, or `202 { data: { jobId } }` |
+| `POST /skills-nexus/workspace/project/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, kind, status } }` |
+| `POST /skills-nexus/workspace/project/remove` | `{ workspace, name, confirm: true }` | `{ data: { workspace, name, status: 'removed' } }` |
 | `GET /skills-nexus/workspace/skills` | `?workspace=<registered path>` | `{ data: { workspace, entries } }` |
 | `POST /skills-nexus/workspace/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, status } }` |
 
@@ -393,7 +396,22 @@ the old shape (`projectRoot`, `folderSkills`, `entries`); `sources=<csv|all>`
 adds `sources` / `sourceSkills` for the 14 supported platform project sources,
 and bad selections answer `400 invalid-source`.
 
-The toggle moves **real directories only**: a link there still answers HTTP 200,
+The four `/workspace/project*` routes all require `projectGuard` (same-origin +
+loopback), a registered absolute `workspace` path, and the same `.dsh` chain
+symlink check. `/workspace/project/link` takes `{ workspace, source }` (never a
+directory or `dir` parameter) and shares the source resolver/planner with
+`/project/link`: without `confirm` it returns the source plan with
+`sourceId`/`sourceAliases`; with `confirm: true` it accepts a `project-link` job
+and answers `400 no-linkable-skills` when no result is `link` / `replace` /
+`unchanged`. `/workspace/project/toggle` classifies the named entry as `link` or
+`files` (active root first) and moves it between `.dsh/skills` and
+`.dsh/skills-disabled`, answering `kind` beside `status`; missing entries are
+`404 not-found`, invalid names `400 invalid-name`, and link/file collisions
+`409`. `/workspace/project/remove` runs the same `confirm-required` gate as
+`/project/remove` and never deletes real directories (`409 not-a-link`). Source
+directories stay read-only.
+
+The legacy `/workspace/toggle` moves **real directories only**: a link there still answers HTTP 200,
 but with `status: 'not-files'` instead of `'enabled'` / `'disabled'` — links
 belong to `/project/toggle`, and the client surfaces that verdict as the row's
 error instead of pretending the move happened.

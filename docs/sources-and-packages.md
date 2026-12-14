@@ -317,7 +317,11 @@ unchanged); `POST /project/link { root, source }` links one source. Unknown IDs
 answer `400 invalid-source`, a missing directory `400 no-source`, and a source
 root that resolves outside the project `400 unsafe-source`; the read-only report
 records the same escape as `sources[].state = "unsafe"` instead of following it.
-CLI, HTTP and panel share one planner, so their plans cannot drift.
+CLI, HTTP and panel share one planner, so their plans cannot drift. The
+registered-workspace entry reuses the same discovery through
+`GET /workspace/project?sources=` and links one source through
+`POST /workspace/project/link { workspace, source }`; source directories remain
+read-only and only `.dsh/skills{,-disabled}` is written.
 
 | Platform (source) | Project-level skill folder | User-level skill folder (for comparison) |
 |---|---|---|

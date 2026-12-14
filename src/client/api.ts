@@ -377,6 +377,23 @@ export interface ProjectReport {
   sourceSkills?: ProjectSourceSkill[]
 }
 
+/** A registered workspace's project report, carrying the requested workspace path. */
+export interface WorkspaceProjectReport extends ProjectReport {
+  workspace: string
+}
+
+/** Which project entry kind a workspace toggle dispatched to. */
+export type WorkspaceProjectToggleKind = 'link' | 'files'
+
+/** Result of `POST /workspace/project/toggle`. */
+export interface WorkspaceProjectToggleResult {
+  workspace: string
+  name: string
+  enabled: boolean
+  kind: WorkspaceProjectToggleKind
+  status: string
+}
+
 export type ProjectLinkStatus = 'link' | 'replace' | 'unchanged' | 'collision' | 'invalid'
 
 /** One planned/executed project link (server mirror of `ProjectLinkResult`). */
@@ -483,6 +500,29 @@ export interface NexusApi {
     name: string,
     enabled: boolean,
   ): Promise<Envelope<{ workspace: string; name: string; enabled: boolean; status: WorkspaceToggleStatus }>>
+  /** Full project report for one registered workspace (root + platform sources). */
+  workspaceProject(
+    workspace: string,
+    sources?: readonly string[] | 'all',
+  ): Promise<Envelope<WorkspaceProjectReport>>
+  /** Links one platform project source inside a registered workspace. */
+  workspaceProjectSourceLink(
+    workspace: string,
+    source: string,
+    confirm?: boolean,
+  ): Promise<Envelope<ProjectLinkResponse>>
+  /** Toggles a link or real entry inside a registered workspace. */
+  workspaceProjectToggle(
+    workspace: string,
+    name: string,
+    enabled: boolean,
+  ): Promise<Envelope<WorkspaceProjectToggleResult>>
+  /** Removes one project link inside a registered workspace. */
+  workspaceProjectRemove(
+    workspace: string,
+    name: string,
+    confirm?: boolean,
+  ): Promise<Envelope<{ workspace: string; name: string; status: 'removed' }>>
   job(id: string): Promise<Envelope<{ job: Job }>>
   cancelJob(id: string): Promise<Envelope<{ id: string; status: JobStatus }>>
   export(body: ExportBody): Promise<Envelope<ExportResult>>
@@ -601,6 +641,31 @@ export function createApi(fetchImpl: ApiFetch = (input, init) => fetch(input, in
       request(fetchImpl, `/skills-nexus/workspace/skills?workspace=${encodeURIComponent(workspace)}`),
     workspaceToggle: (workspace, name, enabled) =>
       postJson(fetchImpl, '/skills-nexus/workspace/toggle', { workspace, name, enabled }),
+    workspaceProject: (workspace, sources) => {
+      if (sources === undefined || sources.length === 0) {
+        return request(
+          fetchImpl,
+          `/skills-nexus/workspace/project?workspace=${encodeURIComponent(workspace)}`,
+        )
+      }
+      const params = new URLSearchParams({ workspace })
+      params.set('sources', sources === 'all' ? 'all' : sources.join(','))
+      return request(fetchImpl, `/skills-nexus/workspace/project?${params}`)
+    },
+    workspaceProjectSourceLink: (workspace, source, confirm) =>
+      postJson(fetchImpl, '/skills-nexus/workspace/project/link', {
+        workspace,
+        source,
+        confirm: confirm === true,
+      }),
+    workspaceProjectToggle: (workspace, name, enabled) =>
+      postJson(fetchImpl, '/skills-nexus/workspace/project/toggle', { workspace, name, enabled }),
+    workspaceProjectRemove: (workspace, name, confirm) =>
+      postJson(fetchImpl, '/skills-nexus/workspace/project/remove', {
+        workspace,
+        name,
+        confirm: confirm === true,
+      }),
     job: (id) => request(fetchImpl, `/skills-nexus/job?id=${encodeURIComponent(id)}`),
     cancelJob: (id) => postJson(fetchImpl, '/skills-nexus/job/cancel', { id }),
     export: (body) => postJson(fetchImpl, '/skills-nexus/export', body as unknown as Record<string, unknown>),

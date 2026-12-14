@@ -238,6 +238,13 @@ resolved `projectRoot` (nearest `.git` ancestor) for `.dsh` entries and the 14
 settled platform project sources. The legacy `/workspace/skills` route stays for
 older clients.
 
+The workspace project routes (`/workspace/project/link`, `/toggle`, `/remove`)
+write only under `<projectRoot>/.dsh/skills{,-disabled}`: linking a platform
+source creates a junction/symlink, toggling moves a link or a real entry between
+the two roots via `projectEntryKind`, and removal deletes only a proven link.
+Platform source directories stay read-only, exactly like the manual project
+folder routes.
+
 Writes are a single `rename` between the two roots, and real directories only.
 Links stay in the link channel: `setProjectFilesEnabled()` answers `not-files`
 instead of moving a junction, while `setProjectLinkEnabled()` still answers

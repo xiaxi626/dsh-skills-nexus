@@ -640,6 +640,9 @@ interfaces) are:
 |---|---|---|
 | `GET /skills-nexus/workspaces/list` | — | `{ data: { available, items[] } }` |
 | `GET /skills-nexus/workspace/project` | `?workspace=<registered-path>[&sources=<csv\|all>]` | `{ data: { workspace, projectRoot, folderSkills, entries, sources?, sourceSkills? } }` |
+| `POST /skills-nexus/workspace/project/link` | `{ workspace, source, confirm? }` | preview, or `202 { data: { jobId } }` when confirmed |
+| `POST /skills-nexus/workspace/project/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, kind, status } }` |
+| `POST /skills-nexus/workspace/project/remove` | `{ workspace, name, confirm: true }` | `{ data: { workspace, name, status: 'removed' } }` |
 | `GET /skills-nexus/workspace/skills` | `?workspace=<registered-path>` | `{ data: { workspace, entries[] } }` |
 | `POST /skills-nexus/workspace/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, status } }` |
 
@@ -659,6 +662,7 @@ host start.
 ping / list / doctor / project/list / workspaces/list / workspace/project /
 workspace/skills / job polling on GET; add / import / adopt / remove / update / check-updates /
 switch-version / toggle / toggleGroup / link / project/link / project/remove /
+workspace/project/link / workspace/project/toggle / workspace/project/remove /
 workspace/toggle / export / job cancel on POST. Success
 answers `{ data, hotReload }`, long operations are accepted as
 `202 { data: { jobId } }`, and every mutation is same-origin-checked (remove

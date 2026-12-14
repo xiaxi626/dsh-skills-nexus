@@ -4,6 +4,18 @@
 
 ## [Unreleased]
 
+**2026-12-14 · Added · registered workspace 平台来源链接、启停与删除路由**
+
+- **背景**：`GET /workspace/project` 已能发现注册工作区的平台来源，但 workspace 区域还不能把这些来源 link 进 `.dsh/skills`，也不能区分 link/真实目录做启停或删除 project link；客户端也缺少对应方法。
+- **变更**：
+  - 新增 `POST /skills-nexus/workspace/project/link`（`{ workspace, source, confirm? }`）：经 `projectGuard`、注册表校验与 `.dsh` 链安全检查后复用现有来源解析/计划（抽取共享的 `planProjectSourceTarget` / `projectSourceLinkPreview` / `acceptProjectSourceLink`，与 `/project/link` 来源模式同一实现）。未确认返回同步预览（含 `sourceId`/`sourceAliases`）；确认时无 linkable 结果返回 `400 no-linkable-skills`，否则以 `project-link` job kind 受理并执行 `applyProjectLink`。
+  - 新增 `POST /skills-nexus/workspace/project/toggle`（`{ workspace, name, enabled }`）：校验单段名字后按 `projectEntryKind` 分派到 `setProjectLinkEnabled` 或 `setProjectFilesEnabled`，响应附加 `kind: 'link' | 'files'`；实际移动时 `hotReload: 'pending'`，`not-found` → 404、`not-a-link`/`not-files`/`collision` → 409。
+  - 新增 `POST /skills-nexus/workspace/project/remove`（`{ workspace, name, confirm: true }`）：先过 `requireConfirm`（与 `/project/remove` 同一文案），只删除 proven link；真实目录返回 `409 not-a-link`，成功 `hotReload: 'pending'`。
+  - `src/client/api.ts` 新增 `WorkspaceProjectReport`、`WorkspaceProjectToggleKind`、`WorkspaceProjectToggleResult` 类型与 `workspaceProject` / `workspaceProjectSourceLink` / `workspaceProjectToggle` / `workspaceProjectRemove` 方法；旧 `workspaceSkills` / `workspaceToggle` 保留且请求形状不变。
+  - 所有写入仍只发生在 `<projectRoot>/.dsh/skills{,-disabled}`，平台来源目录保持只读；未新增 `JobKind` 或 CLI 参数。
+- **验证方式**：`test/workspace-routes.test.ts` 覆盖 link 预览/确认 job/来源目录不变、非法来源与空结果、越界来源、`.dsh` 链 symlink、跨源与非回环拒绝、link 与真实目录 toggle 往返、无效名字与冲突、remove 确认与真实目录拒绝；`test/client-api.test.ts` 覆盖新方法 URL/请求体/confirm 与旧方法不变；`test/api.test.ts` 路由表计数同步为 26。相关测试与 `npm run typecheck` 通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md` 同步。
+
 **2026-12-14 · Added · registered workspace 项目报告路由（GET /workspace/project）**
 
 - **背景**：已登记工作区的 `load` 只调用 `listProjectFiles`，仅列出 `.dsh/skills{,-disabled}` 下的真实目录，看不到链接和 14 个平台项目来源；同一项目在手填 `project folder` 区却能看到完整报告，两个入口语义不一致。

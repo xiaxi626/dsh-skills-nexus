@@ -1,11 +1,13 @@
 import { strict as assert } from 'node:assert'
-import { mkdir, mkdtemp, symlink, writeFile, rm } from 'node:fs/promises'
+import { lstat, mkdir, mkdtemp, realpath, symlink, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { createNexusRoutes } from '../src/http/routes.js'
 import type { NexusRouteDeps } from '../src/http/routes.js'
 import type { RouteRequest, RouteResponse } from '../src/http/types.js'
+import { getJob } from '../src/http/jobs.js'
+import { linkAt } from '../src/link.js'
 
 async function makeProject(): Promise<string> {
   const root = join(tmpdir(), 'nexus-wsroute-')
@@ -76,6 +78,26 @@ async function makeTempProject(): Promise<string> {
 
 function registryFor(path: string) {
   return { list: () => [{ id: 'ws-1', path, title: 'Test' }] }
+}
+
+async function exists(path: string): Promise<boolean> {
+  try {
+    await lstat(path)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function waitForJob(id: string, timeoutMs = 5000) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    const job = getJob(id)
+    assert.ok(job, `job ${id} exists`)
+    if (job.status !== 'running') return job
+    assert.ok(Date.now() < deadline, `job ${id} finished within ${timeoutMs}ms`)
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
 }
 
 async function runRoute(
@@ -328,6 +350,416 @@ test('/workspace/project normalizes source aliases and rejects bad selections', 
       assert.equal(res.status, 400, JSON.stringify(sources))
       assert.equal(JSON.parse(res.body).error, 'invalid-source', JSON.stringify(sources))
     }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('/workspace/project/link previews and links a platform source as a job', async () => {
+  const root = await makeTempProject()
+  try {
+    const deps = { workspaces: () => registryFor(root) }
+    const preview = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { workspace: root, source: 'qoder-cn' },
+      deps,
+      'POST',
+    )
+    assert.equal(preview.status, 200)
+    const previewBody = JSON.parse(preview.body)
+    assert.equal(previewBody.hotReload, 'done')
+    assert.equal(previewBody.data.projectRoot, root)
+    assert.equal(previewBody.data.sourceId, 'qoder')
+    assert.deepEqual(previewBody.data.sourceAliases, ['qoder-cn'])
+    assert.equal(previewBody.data.results.length, 1)
+    assert.equal(previewBody.data.results[0].name, 'qoder-skill')
+    assert.equal(previewBody.data.results[0].status, 'link')
+    const linkPath = join(root, '.dsh', 'skills', 'qoder-skill')
+    assert.equal(await exists(linkPath), false)
+
+    const accepted = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { workspace: root, source: 'qoder', confirm: true },
+      deps,
+      'POST',
+    )
+    assert.equal(accepted.status, 202)
+    const job = await waitForJob(JSON.parse(accepted.body).data.jobId)
+    assert.equal(job.status, 'done')
+    assert.equal(job.kind, 'project-link')
+    assert.equal(await exists(linkPath), true)
+    assert.equal(
+      await realpath(linkPath),
+      await realpath(join(root, '.qoder', 'skills', 'qoder-skill')),
+    )
+    assert.equal(await exists(join(root, '.qoder', 'skills', 'qoder-skill', 'SKILL.md')), true)
+
+    // The legacy route stays real-directories-only even while a link exists.
+    const legacy = await runRoute(
+      '/skills-nexus/workspace/skills?workspace=' + encodeURIComponent(root),
+      undefined,
+      deps,
+    )
+    assert.equal(legacy.status, 200)
+    assert.deepEqual(
+      JSON.parse(legacy.body).data.entries.map((entry: { name: string }) => entry.name),
+      ['alpha'],
+    )
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('/workspace/project/link validates workspace, source and linkable results', async () => {
+  const root = await makeTempProject()
+  try {
+    const deps = { workspaces: () => registryFor(root) }
+    const missingWorkspace = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { source: 'qoder' },
+      deps,
+      'POST',
+    )
+    assert.equal(missingWorkspace.status, 400)
+    assert.equal(JSON.parse(missingWorkspace.body).error, 'missing-field')
+
+    const missingSource = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { workspace: root },
+      deps,
+      'POST',
+    )
+    assert.equal(missingSource.status, 400)
+    assert.equal(JSON.parse(missingSource.body).error, 'missing-field')
+
+    for (const source of ['all', 'bogus']) {
+      const res = await runRoute(
+        '/skills-nexus/workspace/project/link',
+        { workspace: root, source },
+        deps,
+        'POST',
+      )
+      assert.equal(res.status, 400, source)
+      assert.equal(JSON.parse(res.body).error, 'invalid-source', source)
+    }
+
+    const missingDir = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { workspace: root, source: 'trae' },
+      deps,
+      'POST',
+    )
+    assert.equal(missingDir.status, 400)
+    assert.equal(JSON.parse(missingDir.body).error, 'no-source')
+
+    const unregistered = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { workspace: join(root, 'not-registered'), source: 'qoder' },
+      deps,
+      'POST',
+    )
+    assert.equal(unregistered.status, 400)
+    assert.equal(JSON.parse(unregistered.body).error, 'workspace-unregistered')
+
+    const emptyRoot = await mkdtemp(join(tmpdir(), 'nexus-wsroute-empty-'))
+    try {
+      await mkdir(join(emptyRoot, '.git'), { recursive: true })
+      await mkdir(join(emptyRoot, '.qoder', 'skills'), { recursive: true })
+      const emptyDeps = { workspaces: () => registryFor(emptyRoot) }
+      const emptyPreview = await runRoute(
+        '/skills-nexus/workspace/project/link',
+        { workspace: emptyRoot, source: 'qoder' },
+        emptyDeps,
+        'POST',
+      )
+      assert.equal(emptyPreview.status, 200)
+      assert.deepEqual(JSON.parse(emptyPreview.body).data.results, [])
+      const emptyConfirm = await runRoute(
+        '/skills-nexus/workspace/project/link',
+        { workspace: emptyRoot, source: 'qoder', confirm: true },
+        emptyDeps,
+        'POST',
+      )
+      assert.equal(emptyConfirm.status, 400)
+      assert.equal(JSON.parse(emptyConfirm.body).error, 'no-linkable-skills')
+    } finally {
+      await rm(emptyRoot, { recursive: true, force: true })
+    }
+
+    const crossOrigin = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { workspace: root, source: 'qoder' },
+      deps,
+      'POST',
+      { headers: { origin: 'http://evil.example' } },
+    )
+    assert.equal(crossOrigin.status, 403)
+    assert.equal(JSON.parse(crossOrigin.body).error, 'untrusted origin')
+
+    const nonLoopback = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { workspace: root, source: 'qoder' },
+      deps,
+      'POST',
+      { remoteAddress: '10.0.0.7' },
+    )
+    assert.equal(nonLoopback.status, 403)
+    assert.equal(JSON.parse(nonLoopback.body).error, 'loopback only')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('/workspace/project/link refuses a security escape source', async (t) => {
+  const base = await mkdtemp(join(tmpdir(), 'nexus-wsroute-unsafe-'))
+  const root = join(base, 'project')
+  try {
+    await mkdir(join(root, '.git'), { recursive: true })
+    await mkdir(join(root, '.qoder'), { recursive: true })
+    const outside = join(base, 'outside-source')
+    const bundle = join(outside, 'escape-skill')
+    await mkdir(bundle, { recursive: true })
+    await writeFile(
+      join(bundle, 'SKILL.md'),
+      '---\nname: escape-skill\ndescription: escape\n---\n',
+    )
+    try {
+      await linkAt(join(root, '.qoder', 'skills'), outside)
+    } catch (err) {
+      t.skip(`cannot create a source link on this platform: ${String(err)}`)
+      return
+    }
+    const res = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { workspace: root, source: 'qoder' },
+      { workspaces: () => registryFor(root) },
+      'POST',
+    )
+    assert.equal(res.status, 400)
+    assert.equal(JSON.parse(res.body).error, 'unsafe-source')
+  } finally {
+    await rm(base, { recursive: true, force: true })
+  }
+})
+
+test('/workspace/project/link refuses a symlinked .dsh chain', { skip: process.platform === 'win32' }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'nexus-wsroute-link-sym-'))
+  try {
+    const wsRoot = join(root, 'workspace')
+    const fakeDsh = join(root, 'fake-dsh')
+    await mkdir(wsRoot, { recursive: true })
+    await mkdir(fakeDsh, { recursive: true })
+    await symlink(fakeDsh, join(wsRoot, '.dsh'), 'dir')
+    const res = await runRoute(
+      '/skills-nexus/workspace/project/link',
+      { workspace: wsRoot, source: 'qoder' },
+      { workspaces: () => registryFor(wsRoot) },
+      'POST',
+    )
+    assert.equal(res.status, 409)
+    assert.equal(JSON.parse(res.body).error, 'unsafe-root')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('/workspace/project/toggle moves platform links and real .dsh entries by kind', async () => {
+  const root = await makeTempProject()
+  try {
+    const deps = { workspaces: () => registryFor(root) }
+    const qoderSkill = join(root, '.qoder', 'skills', 'qoder-skill')
+    const linkPath = join(root, '.dsh', 'skills', 'qoder-skill')
+    const disabledLink = join(root, '.dsh', 'skills-disabled', 'qoder-skill')
+    await linkAt(linkPath, qoderSkill)
+
+    const disableLink = await runRoute(
+      '/skills-nexus/workspace/project/toggle',
+      { workspace: root, name: 'qoder-skill', enabled: false },
+      deps,
+      'POST',
+    )
+    assert.equal(disableLink.status, 200)
+    const disabledLinkBody = JSON.parse(disableLink.body)
+    assert.equal(disabledLinkBody.hotReload, 'pending')
+    assert.deepEqual(disabledLinkBody.data, {
+      workspace: root,
+      name: 'qoder-skill',
+      enabled: false,
+      kind: 'link',
+      status: 'disabled',
+    })
+    assert.equal(await exists(linkPath), false)
+    assert.equal(await exists(disabledLink), true)
+    assert.equal(await exists(join(qoderSkill, 'SKILL.md')), true)
+
+    const enableLink = await runRoute(
+      '/skills-nexus/workspace/project/toggle',
+      { workspace: root, name: 'qoder-skill', enabled: true },
+      deps,
+      'POST',
+    )
+    assert.equal(enableLink.status, 200)
+    assert.equal(JSON.parse(enableLink.body).data.kind, 'link')
+    assert.equal(JSON.parse(enableLink.body).data.status, 'enabled')
+    assert.equal(await exists(linkPath), true)
+    assert.equal(await exists(disabledLink), false)
+
+    const alphaPath = join(root, '.dsh', 'skills', 'alpha')
+    const disabledAlpha = join(root, '.dsh', 'skills-disabled', 'alpha')
+    const disableFiles = await runRoute(
+      '/skills-nexus/workspace/project/toggle',
+      { workspace: root, name: 'alpha', enabled: false },
+      deps,
+      'POST',
+    )
+    assert.equal(disableFiles.status, 200)
+    assert.equal(JSON.parse(disableFiles.body).hotReload, 'pending')
+    assert.deepEqual(JSON.parse(disableFiles.body).data, {
+      workspace: root,
+      name: 'alpha',
+      enabled: false,
+      kind: 'files',
+      status: 'disabled',
+    })
+    assert.equal(await exists(alphaPath), false)
+    assert.equal(await exists(disabledAlpha), true)
+
+    const enableFiles = await runRoute(
+      '/skills-nexus/workspace/project/toggle',
+      { workspace: root, name: 'alpha', enabled: true },
+      deps,
+      'POST',
+    )
+    assert.equal(enableFiles.status, 200)
+    assert.equal(JSON.parse(enableFiles.body).data.kind, 'files')
+    assert.equal(JSON.parse(enableFiles.body).data.status, 'enabled')
+    assert.equal(await exists(alphaPath), true)
+    assert.equal(await exists(disabledAlpha), false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('/workspace/project/toggle validates names and maps missing and conflict errors', async () => {
+  const root = await makeTempProject()
+  try {
+    const deps = { workspaces: () => registryFor(root) }
+    for (const name of ['.', '..', '../bad', 'a/b', 'a\\b']) {
+      const res = await runRoute(
+        '/skills-nexus/workspace/project/toggle',
+        { workspace: root, name, enabled: false },
+        deps,
+        'POST',
+      )
+      assert.equal(res.status, 400, name)
+      assert.equal(JSON.parse(res.body).error, 'invalid-name', name)
+    }
+
+    const missingName = await runRoute(
+      '/skills-nexus/workspace/project/toggle',
+      { workspace: root, enabled: false },
+      deps,
+      'POST',
+    )
+    assert.equal(missingName.status, 400)
+    assert.equal(JSON.parse(missingName.body).error, 'missing-field')
+
+    const missingEnabled = await runRoute(
+      '/skills-nexus/workspace/project/toggle',
+      { workspace: root, name: 'alpha' },
+      deps,
+      'POST',
+    )
+    assert.equal(missingEnabled.status, 400)
+    assert.equal(JSON.parse(missingEnabled.body).error, 'missing-field')
+
+    const missing = await runRoute(
+      '/skills-nexus/workspace/project/toggle',
+      { workspace: root, name: 'nope', enabled: false },
+      deps,
+      'POST',
+    )
+    assert.equal(missing.status, 404)
+    assert.equal(JSON.parse(missing.body).error, 'not-found')
+
+    const qoderSkill = join(root, '.qoder', 'skills', 'qoder-skill')
+    await linkAt(join(root, '.dsh', 'skills', 'clash'), qoderSkill)
+    await mkdir(join(root, '.dsh', 'skills-disabled', 'clash'), { recursive: true })
+    const conflict = await runRoute(
+      '/skills-nexus/workspace/project/toggle',
+      { workspace: root, name: 'clash', enabled: false },
+      deps,
+      'POST',
+    )
+    assert.equal(conflict.status, 409)
+    assert.equal(JSON.parse(conflict.body).error, 'collision')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('/workspace/project/remove requires confirmation and removes links only', async () => {
+  const root = await makeTempProject()
+  try {
+    const deps = { workspaces: () => registryFor(root) }
+    const qoderSkill = join(root, '.qoder', 'skills', 'qoder-skill')
+    const linkPath = join(root, '.dsh', 'skills', 'qoder-skill')
+    await linkAt(linkPath, qoderSkill)
+
+    const noConfirm = await runRoute(
+      '/skills-nexus/workspace/project/remove',
+      { workspace: root, name: 'qoder-skill' },
+      deps,
+      'POST',
+    )
+    assert.equal(noConfirm.status, 409)
+    assert.equal(JSON.parse(noConfirm.body).error, 'confirm-required')
+    assert.equal(await exists(linkPath), true)
+
+    const removed = await runRoute(
+      '/skills-nexus/workspace/project/remove',
+      { workspace: root, name: 'qoder-skill', confirm: true },
+      deps,
+      'POST',
+    )
+    assert.equal(removed.status, 200)
+    const removedBody = JSON.parse(removed.body)
+    assert.equal(removedBody.hotReload, 'pending')
+    assert.deepEqual(removedBody.data, {
+      workspace: root,
+      name: 'qoder-skill',
+      status: 'removed',
+    })
+    assert.equal(await exists(linkPath), false)
+    assert.equal(await exists(join(qoderSkill, 'SKILL.md')), true)
+
+    const realDir = await runRoute(
+      '/skills-nexus/workspace/project/remove',
+      { workspace: root, name: 'alpha', confirm: true },
+      deps,
+      'POST',
+    )
+    assert.equal(realDir.status, 409)
+    assert.equal(JSON.parse(realDir.body).error, 'not-a-link')
+    assert.equal(await exists(join(root, '.dsh', 'skills', 'alpha')), true)
+
+    const missing = await runRoute(
+      '/skills-nexus/workspace/project/remove',
+      { workspace: root, name: 'nope', confirm: true },
+      deps,
+      'POST',
+    )
+    assert.equal(missing.status, 404)
+    assert.equal(JSON.parse(missing.body).error, 'not-found')
+
+    const invalid = await runRoute(
+      '/skills-nexus/workspace/project/remove',
+      { workspace: root, name: '../escape', confirm: true },
+      deps,
+      'POST',
+    )
+    assert.equal(invalid.status, 400)
+    assert.equal(JSON.parse(invalid.body).error, 'invalid-name')
   } finally {
     await rm(root, { recursive: true, force: true })
   }

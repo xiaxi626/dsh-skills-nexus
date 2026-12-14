@@ -72,10 +72,10 @@
 | `project-sources.test.ts` | W1/W2/W3 映射/别名/去重与逐来源 W2/W3 fixture；来源状态 `ready` / `missing` / `not-a-directory` / `unsafe` / `duplicate`；容器语义（`includeRoot:false`）；扁平 `.md`、invalid 与逃逸技能；`linked` / `disabled` / `collision`；跨来源同名；大小写不敏感系统上的折叠条目；来源模式链接计划拒绝外来链接；来源树哈希逐字节不变 |
 | `cli-project.test.ts` | 进程级链路：cwd 根检测、`link --project` → `list --project` → `remove --project`、JSON 纯净性、退出码、不产生 manifest、用户文件被拒、悬空 `doctor` 警告、`list --all`、错误显式根、来源式 flag 被拒、UNC 被拒；`--files` 移动真实目录且拒绝链接；`link --project --from` / `list --project --sources` 的别名归一、外来链接拒绝、未知/缺失来源退出码，以及不传 `--sources` 时报告形状不变 |
 | `workspaces.test.ts` | `workspaceRegistryOf` 在缺失/畸形 `ctx` 下的行为；`listWorkspaces` 行归一化；`resolveWorkspaceTarget` 拒绝绝对路径、未登记路径、已消失的行与符号链接化的 `.dsh` 层级 |
-| `workspace-routes.test.ts` | 工作区路由经假 request/response：不可用分支、`workspace` 查询、toggle 请求体、错误状态映射，以及 `/workspace/project` 的报告形状、14 来源发现、别名归一与注册子目录的 `projectRoot` 解析 |
+| `workspace-routes.test.ts` | 工作区路由经假 request/response：不可用分支、`workspace` 查询、toggle 请求体、错误状态映射，`/workspace/project` 的报告形状、14 来源发现、别名归一与注册子目录的 `projectRoot` 解析，以及 `/workspace/project/link` 预览/job/校验/越界防护、按 kind 分派的 link/files toggle 与确认后仅删链接的 remove |
 | `args.test.ts` | `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from` 解析、「root 必须配 project」规则、`--files` 必须配 `--project`、`--from` 必须配 `--project`、互斥、项目模式下的 flag/通配拒绝 |
 | `api.test.ts` | 手填文件夹四条路由：root 校验、loopback 与来源校验、预览与 `202` job、`confirm-required`、`404 not-found`、`409 not-a-link`/`collision`、`400 invalid-name`、UNC 拒绝；`?sources=` 发现（不带时旧形状、`all` CSV、别名归一、`invalid-source`）、来源模式预览/job（`sourceId`/`sourceAliases`）、`ambiguous-target`、`no-source`、`unsafe-source`、`no-linkable-skills` |
-| `client-api.test.ts` | `projectList` 的 URL 编码（不选来源时保持不变）与 `sources=` 查询、`projectLink` 预览/job 请求体、`projectSourceLink` 请求体、`projectRemove` 的 confirm 标志 |
+| `client-api.test.ts` | `projectList` 的 URL 编码（不选来源时保持不变）与 `sources=` 查询、`projectLink` 预览/job 请求体、`projectSourceLink` 请求体、`projectRemove` 的 confirm 标志；workspace project 报告查询/来源选择、link/toggle/remove 请求体与旧 workspace 请求不变 |
 | `panel-render.test.tsx` | 项目区块渲染 root 输入与受控表单；`link` 行有 `remove`，`user files` 行永远没有；悬空行显示 `dangling` 徽标；`ProjectSourceSkillRow` 为 `available`/`linked`/`disabled`/`collision`/`invalid`/`unsafe`/`flat .md` 打标，且只在 available 行提供 `link` |
 | `panel-workspaces.test.tsx` | 已登记工作区块在最前、带 `<hr/>` 分隔；手填区块与提示原文未变；`WorkspaceSkillRow` 只提供开关（`active dir` / `disabled dir`） |
 | `completions.test.ts` | 四个补全模板都提供 `--project` / `--project-root` / `--all` / `--files` / `--sources` / `--from`；位置计数会跳过 `--project-root` 的值 |
@@ -367,6 +367,9 @@ junction 报告 `present: false, state: "unsafe"`（不是 `missing`），UNC �
 |---|---|---|
 | `GET /skills-nexus/workspaces/list` | — | `{ data: { available, items: [{ id, path, title, projectRoot, exists }] } }` |
 | `GET /skills-nexus/workspace/project` | `?workspace=<已登记路径>[&sources=<csv\|all>]` | `{ data: { workspace, projectRoot, folderSkills, entries, sources?, sourceSkills? } }` |
+| `POST /skills-nexus/workspace/project/link` | `{ workspace, source, confirm? }` | 预览 `{ projectRoot, source, sourceId, sourceAliases, results }`，或 `202 { data: { jobId } }` |
+| `POST /skills-nexus/workspace/project/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, kind, status } }` |
+| `POST /skills-nexus/workspace/project/remove` | `{ workspace, name, confirm: true }` | `{ data: { workspace, name, status: 'removed' } }` |
 | `GET /skills-nexus/workspace/skills` | `?workspace=<已登记路径>` | `{ data: { workspace, entries } }` |
 | `POST /skills-nexus/workspace/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, status } }` |
 
@@ -374,7 +377,9 @@ junction 报告 `present: false, state: "unsafe"`（不是 `missing`），UNC �
 
 `GET /workspace/project` 针对注册工作区的 `projectRoot`（最近的 `.git` 祖先）运行与 `/project/list` 相同的项目报告，并在旁边返回请求的已登记 `workspace`。不带 `sources` 时报告保持旧形状（`projectRoot`、`folderSkills`、`entries`）；`sources=<csv|all>` 追加 14 个已支持平台项目来源的 `sources` / `sourceSkills`，非法选择返回 `400 invalid-source`。
 
-toggle 只移动**真实目录**：遇到链接仍返回 HTTP 200，但 `status` 是 `'not-files'` 而不是 `'enabled'` / `'disabled'`——链接属于 `/project/toggle`，客户端会把该判定作为行错误显示，而不是假装移动成功。
+四条 `/workspace/project*` 路由都要求 `projectGuard`（同源 + loopback）、已登记的绝对 `workspace` 路径以及同样的 `.dsh` 链 symlink 检查。`/workspace/project/link` 接受 `{ workspace, source }`（不接受目录或 `dir` 参数），与 `/project/link` 共用来源解析/计划器：未确认返回带 `sourceId`/`sourceAliases` 的来源计划；`confirm: true` 受理 `project-link` job，没有任何 `link` / `replace` / `unchanged` 结果时返回 `400 no-linkable-skills`。`/workspace/project/toggle` 把指定名字分类为 `link` 或 `files`（active 根优先），在 `.dsh/skills` 与 `.dsh/skills-disabled` 之间移动并在 `status` 旁返回 `kind`；不存在 `404 not-found`，非法名字 `400 invalid-name`，link/文件冲突 `409`。`/workspace/project/remove` 与 `/project/remove` 过同一个 `confirm-required` 闸门，绝不删除真实目录（`409 not-a-link`）。来源目录保持只读。
+
+旧 `/workspace/toggle` 只移动**真实目录**：遇到链接仍返回 HTTP 200，但 `status` 是 `'not-files'` 而不是 `'enabled'` / `'disabled'`——链接属于 `/project/toggle`，客户端会把该判定作为行错误显示，而不是假装移动成功。
 
 ## 已知边界
 

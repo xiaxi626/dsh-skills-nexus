@@ -321,6 +321,20 @@ export interface ProjectReport {
     sources?: ProjectSourceInfo[];
     sourceSkills?: ProjectSourceSkill[];
 }
+/** A registered workspace's project report, carrying the requested workspace path. */
+export interface WorkspaceProjectReport extends ProjectReport {
+    workspace: string;
+}
+/** Which project entry kind a workspace toggle dispatched to. */
+export type WorkspaceProjectToggleKind = 'link' | 'files';
+/** Result of `POST /workspace/project/toggle`. */
+export interface WorkspaceProjectToggleResult {
+    workspace: string;
+    name: string;
+    enabled: boolean;
+    kind: WorkspaceProjectToggleKind;
+    status: string;
+}
 export type ProjectLinkStatus = 'link' | 'replace' | 'unchanged' | 'collision' | 'invalid';
 /** One planned/executed project link (server mirror of `ProjectLinkResult`). */
 export interface ProjectLinkResult {
@@ -473,6 +487,18 @@ export interface NexusApi {
         name: string;
         enabled: boolean;
         status: WorkspaceToggleStatus;
+    }>>;
+    /** Full project report for one registered workspace (root + platform sources). */
+    workspaceProject(workspace: string, sources?: readonly string[] | 'all'): Promise<Envelope<WorkspaceProjectReport>>;
+    /** Links one platform project source inside a registered workspace. */
+    workspaceProjectSourceLink(workspace: string, source: string, confirm?: boolean): Promise<Envelope<ProjectLinkResponse>>;
+    /** Toggles a link or real entry inside a registered workspace. */
+    workspaceProjectToggle(workspace: string, name: string, enabled: boolean): Promise<Envelope<WorkspaceProjectToggleResult>>;
+    /** Removes one project link inside a registered workspace. */
+    workspaceProjectRemove(workspace: string, name: string, confirm?: boolean): Promise<Envelope<{
+        workspace: string;
+        name: string;
+        status: 'removed';
     }>>;
     job(id: string): Promise<Envelope<{
         job: Job;
