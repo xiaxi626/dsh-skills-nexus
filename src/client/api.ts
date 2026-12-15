@@ -287,6 +287,58 @@ export interface ProjectSkillEntry {
   skill: ProjectSkillInfo | null
 }
 
+/** Health of one platform source directory (server `ProjectSourceState`). */
+export type ProjectSourceState =
+  | 'ready'
+  | 'missing'
+  | 'not-a-directory'
+  | 'unsafe'
+  | 'duplicate'
+
+/** One platform project source, as `GET /project/list?sources=` reports it. */
+export interface ProjectSourceInfo {
+  id: string
+  label: string
+  aliases: string[]
+  /** POSIX-style path relative to the project root. */
+  relativeDir: string
+  /** Absolute source directory. */
+  dir: string
+  present: boolean
+  state: ProjectSourceState
+  error?: string
+  duplicateOf?: string
+}
+
+/** What discovery knows about one skill offered by a platform source. */
+export type ProjectSourceSkillState =
+  | 'available'
+  | 'linked'
+  | 'disabled'
+  | 'collision'
+  | 'invalid'
+  | 'unsafe'
+  | 'unsupported-flat'
+
+/** One skill inside a platform project source. */
+export interface ProjectSourceSkill {
+  /** Canonical source ID (an alias such as `qoder-cn` is normalized away). */
+  source: string
+  aliases: string[]
+  name: string
+  target: string | null
+  skillFile: string
+  description: string
+  valid: boolean
+  linkable: boolean
+  state: ProjectSourceSkillState
+  error?: string
+  linked: boolean
+  disabled: boolean
+  linkName: string | null
+  conflictWith?: string[]
+}
+
 /** One host-registered workspace row from `/workspaces/list`. */
 export interface WorkspaceRow {
   id: string
@@ -320,6 +372,26 @@ export interface ProjectReport {
   projectRoot: string
   folderSkills: ProjectFolderSkill[]
   entries: ProjectSkillEntry[]
+  /** Present only when platform-source discovery was requested. */
+  sources?: ProjectSourceInfo[]
+  sourceSkills?: ProjectSourceSkill[]
+}
+
+/** A registered workspace's project report, carrying the requested workspace path. */
+export interface WorkspaceProjectReport extends ProjectReport {
+  workspace: string
+}
+
+/** Which project entry kind a workspace toggle dispatched to. */
+export type WorkspaceProjectToggleKind = 'link' | 'files'
+
+/** Result of `POST /workspace/project/toggle`. */
+export interface WorkspaceProjectToggleResult {
+  workspace: string
+  name: string
+  enabled: boolean
+  kind: WorkspaceProjectToggleKind
+  status: string
 }
 
 export type ProjectLinkStatus = 'link' | 'replace' | 'unchanged' | 'collision' | 'invalid'
@@ -337,6 +409,9 @@ export interface ProjectLinkPlan {
   projectRoot: string
   source: string
   results: ProjectLinkResult[]
+  /** Set for a platform-source plan (`source` mode). */
+  sourceId?: string
+  sourceAliases?: string[]
 }
 
 /** `POST /project/link` answers either the preview or a `202` job. */
@@ -398,9 +473,15 @@ export interface NexusApi {
   linkPreview(source: string, opts?: Omit<LinkBody, 'source' | 'confirm'>): Promise<Envelope<{ plan: LinkPlan }>>
   linkLocal(source: string, opts?: Omit<LinkBody, 'source' | 'confirm'>): Promise<Envelope<{ jobId: string }>>
   /** `GET /project/list?root=` — folder skills plus the project skills root. */
-  projectList(root: string): Promise<Envelope<ProjectReport>>
+  projectList(root: string, sources?: readonly string[] | 'all'): Promise<Envelope<ProjectReport>>
   /** Without `confirm` a preview; with it a job that creates the links. */
   projectLink(root: string, dir: string, confirm?: boolean): Promise<Envelope<ProjectLinkResponse>>
+  /** Links one platform project source (an ID or alias), never a directory. */
+  projectSourceLink(
+    root: string,
+    source: string,
+    confirm?: boolean,
+  ): Promise<Envelope<ProjectLinkResponse>>
   /** Removes one proven link; the target directory is never touched. */
   projectRemove(root: string, name: string, confirm?: boolean): Promise<Envelope<{ projectRoot: string; name: string; status: 'removed' }>>
   /** Moves one project link between active and `skills-disabled`; target untouched. */
@@ -419,6 +500,29 @@ export interface NexusApi {
     name: string,
     enabled: boolean,
   ): Promise<Envelope<{ workspace: string; name: string; enabled: boolean; status: WorkspaceToggleStatus }>>
+  /** Full project report for one registered workspace (root + platform sources). */
+  workspaceProject(
+    workspace: string,
+    sources?: readonly string[] | 'all',
+  ): Promise<Envelope<WorkspaceProjectReport>>
+  /** Links one platform project source inside a registered workspace. */
+  workspaceProjectSourceLink(
+    workspace: string,
+    source: string,
+    confirm?: boolean,
+  ): Promise<Envelope<ProjectLinkResponse>>
+  /** Toggles a link or real entry inside a registered workspace. */
+  workspaceProjectToggle(
+    workspace: string,
+    name: string,
+    enabled: boolean,
+  ): Promise<Envelope<WorkspaceProjectToggleResult>>
+  /** Removes one project link inside a registered workspace. */
+  workspaceProjectRemove(
+    workspace: string,
+    name: string,
+    confirm?: boolean,
+  ): Promise<Envelope<{ workspace: string; name: string; status: 'removed' }>>
   job(id: string): Promise<Envelope<{ job: Job }>>
   cancelJob(id: string): Promise<Envelope<{ id: string; status: JobStatus }>>
   export(body: ExportBody): Promise<Envelope<ExportResult>>
@@ -512,10 +616,22 @@ export function createApi(fetchImpl: ApiFetch = (input, init) => fetch(input, in
       postJson(fetchImpl, '/skills-nexus/link', { source, ...opts, confirm: false }),
     linkLocal: (source, opts = {}) =>
       postJson(fetchImpl, '/skills-nexus/link', { source, ...opts, confirm: true }),
-    projectList: (root) =>
-      request(fetchImpl, `/skills-nexus/project/list?root=${encodeURIComponent(root)}`),
+    projectList: (root, sources) => {
+      // Preserve the historical URL byte-for-byte when no source discovery is
+      // requested; `URLSearchParams` would encode the space as `+`. An empty
+      // array is the same request as no selection (the server rejects a blank
+      // `sources=` value).
+      if (sources === undefined || sources.length === 0) {
+        return request(fetchImpl, `/skills-nexus/project/list?root=${encodeURIComponent(root)}`)
+      }
+      const params = new URLSearchParams({ root })
+      params.set('sources', sources === 'all' ? 'all' : sources.join(','))
+      return request(fetchImpl, `/skills-nexus/project/list?${params}`)
+    },
     projectLink: (root, dir, confirm) =>
       postJson(fetchImpl, '/skills-nexus/project/link', { root, dir, confirm: confirm === true }),
+    projectSourceLink: (root, source, confirm) =>
+      postJson(fetchImpl, '/skills-nexus/project/link', { root, source, confirm: confirm === true }),
     projectRemove: (root, name, confirm) =>
       postJson(fetchImpl, '/skills-nexus/project/remove', { root, name, confirm: confirm === true }),
     projectToggle: (root, name, enabled) =>
@@ -525,6 +641,31 @@ export function createApi(fetchImpl: ApiFetch = (input, init) => fetch(input, in
       request(fetchImpl, `/skills-nexus/workspace/skills?workspace=${encodeURIComponent(workspace)}`),
     workspaceToggle: (workspace, name, enabled) =>
       postJson(fetchImpl, '/skills-nexus/workspace/toggle', { workspace, name, enabled }),
+    workspaceProject: (workspace, sources) => {
+      if (sources === undefined || sources.length === 0) {
+        return request(
+          fetchImpl,
+          `/skills-nexus/workspace/project?workspace=${encodeURIComponent(workspace)}`,
+        )
+      }
+      const params = new URLSearchParams({ workspace })
+      params.set('sources', sources === 'all' ? 'all' : sources.join(','))
+      return request(fetchImpl, `/skills-nexus/workspace/project?${params}`)
+    },
+    workspaceProjectSourceLink: (workspace, source, confirm) =>
+      postJson(fetchImpl, '/skills-nexus/workspace/project/link', {
+        workspace,
+        source,
+        confirm: confirm === true,
+      }),
+    workspaceProjectToggle: (workspace, name, enabled) =>
+      postJson(fetchImpl, '/skills-nexus/workspace/project/toggle', { workspace, name, enabled }),
+    workspaceProjectRemove: (workspace, name, confirm) =>
+      postJson(fetchImpl, '/skills-nexus/workspace/project/remove', {
+        workspace,
+        name,
+        confirm: confirm === true,
+      }),
     job: (id) => request(fetchImpl, `/skills-nexus/job?id=${encodeURIComponent(id)}`),
     cancelJob: (id) => postJson(fetchImpl, '/skills-nexus/job/cancel', { id }),
     export: (body) => postJson(fetchImpl, '/skills-nexus/export', body as unknown as Record<string, unknown>),

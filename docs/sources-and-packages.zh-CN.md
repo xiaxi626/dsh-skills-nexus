@@ -198,6 +198,9 @@ dsh-skills-nexus link windsurf                      # 发现 ~/.codeium/windsurf
 dsh-skills-nexus link zcode                         # 发现 ~/.zcode/skills/ 下的技能
 dsh-skills-nexus link openclaw                      # 发现 ~/.openclaw/skills/ 下的技能
 dsh-skills-nexus link trae --source-dir /path        # 覆盖来源根目录，不是 skills/
+dsh-skills-nexus link --project --from trae          # 链入项目级 .trae/skills 各技能包
+dsh-skills-nexus link --project --from shared        # 项目级 .agents/skills
+dsh-skills-nexus list --project --sources qoder,trae # 只读发现报告
 dsh-skills-nexus remove --group trae --yes           # 卸载链接，保留外部目录
 dsh-skills-nexus remove --group qoder --yes          # 同上，清理全部 qoder 条目
 dsh-skills-nexus link trae-cn --dry-run             # 预览但不创建条目
@@ -240,7 +243,16 @@ dsh-skills-nexus link trae-cn --force               # 冲突时替换已有条�
 
 ### 各来源的项目级技能目录（参考资料）
 
-下表是上述 19 个来源各自在**项目根目录**下约定的技能文件夹，供后续扩展项目技能作用域时参考；当前 `link` 不扫描这些目录。每个平台只列一个敲定路径，平台自身兼容的其他目录不列；`<project>` 指项目根目录。
+下表是上述 19 个来源各自在**项目根目录**下约定的技能文件夹。项目技能作用域发现已敲定的 W1 + W2 + W3 映射——W1：`qoder`/`qoder-cn`（`<project>/.qoder/skills`）、`trae`/`trae-cn`（`<project>/.trae/skills`）与 `shared`（`<project>/.agents/skills`）；W2：`codebuddy`、`claude-code`、`copilot`、`cursor`、`opencode`、`gemini`、`zcode`、`augment`；W3：`kimi-code`、`pi`、`windsurf`——入口是 `list --project --sources` 与 `link --project --from`。其余行（`workbuddy`、`codex`、`openclaw`）仍是参考资料：`workbuddy` 等待确认项目路径，`codex` 的 `.agents/skills` 由 `shared` 承载，`openclaw` 是工作区级。每个平台只列一个敲定路径，平台自身兼容的其他目录不列；`<project>` 指项目根目录。
+
+同一套发现也支撑项目面板与 `GET /project/list?sources=<csv|all>`（不带查询参数时旧报告
+形状不变）；`POST /project/link { root, source }` 链接单个来源。未知 ID 返回
+`400 invalid-source`，目录缺失返回 `400 no-source`，来源根逃出项目返回
+`400 unsafe-source`；只读报告会把同样的逃逸记为 `sources[].state = "unsafe"`，不会跟随。
+CLI、HTTP 与面板共用同一个计划器，三者的计划不会漂移。已登记工作区入口通过
+`GET /workspace/project?sources=` 复用同一套发现，并通过
+`POST /workspace/project/link { workspace, source }` 链接单个来源；来源目录保持只读，
+写入目标仍只有 `.dsh/skills{,-disabled}`。
 
 | 平台（source） | 项目级技能文件夹 | 用户级技能文件夹（对照） |
 |---|---|---|

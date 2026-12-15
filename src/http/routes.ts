@@ -97,13 +97,23 @@ import type { AdoptErrorCode } from '../adopt.js'
 import { LinkError, planLinkLocal, linkLocal } from '../external.js'
 import type { LinkErrorCode, LinkOptions } from '../external.js'
 import {
+  PROJECT_SOURCE_IDS,
   applyProjectLink,
   planProjectLink,
+  planProjectSourceLink,
+  projectEntryKind,
   projectReport,
   projectSourceError,
   removeProjectLink,
+  resolveProjectSource,
+  resolveProjectSourceSelection,
   setProjectLinkEnabled,
   summarizeProjectLink,
+} from '../project.js'
+import type {
+  ProjectLinkPlan,
+  ProjectSourceConfig,
+  ProjectSourceResolutionError,
 } from '../project.js'
 import { createJob, getJob, requestCancel, runJob } from './jobs.js'
 import type { JobKind } from './jobs.js'
@@ -1038,53 +1048,212 @@ function projectGuard(req: RouteRequest, res: RouteResponse, method: 'GET' | 'PO
   return true
 }
 
-/** GET /skills-nexus/project/list?root= → `{ projectRoot, folderSkills, entries }`. */
-async function projectListRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
-  if (!projectGuard(req, res, 'GET')) return
-  const root = await projectRootOf(queryOf(req).get('root') ?? undefined)
-  sendData(res, await projectReport(root), 'done')
+/**
+ * Split a `?sources=` CSV value. Blank entries are caller errors rather than
+ * silent skips, so `sources=` and `sources=qoder,` both answer 400.
+ */
+function projectSourceSelection(
+  raw: string,
+): { configs: ProjectSourceConfig[] } | { error: string } {
+  const ids = raw.split(',').map((part) => part.trim())
+  if (ids.some((id) => id.length === 0)) {
+    return { error: `empty project source in "${raw}"` }
+  }
+  return resolveProjectSourceSelection(ids)
+}
+
+/** Map one source-resolution failure to the project routes' 400 dialect. */
+function projectSourceHttpError(
+  id: string,
+  failure: ProjectSourceResolutionError,
+): HttpError {
+  switch (failure.code) {
+    case 'unknown-source':
+      return new HttpError(400, 'invalid-source', {
+        message: failure.error,
+        valid: [...PROJECT_SOURCE_IDS],
+      })
+    case 'missing':
+    case 'not-a-directory':
+      return new HttpError(400, 'no-source', { source: id, message: failure.error })
+    case 'unsafe':
+      return new HttpError(400, 'unsafe-source', { source: id, message: failure.error })
+    case 'unsupported-source':
+      return new HttpError(400, 'unsupported-source', { source: id, message: failure.error })
+  }
 }
 
 /**
- * POST /skills-nexus/project/link — `{ root, dir, confirm? }`.
+ * GET /skills-nexus/project/list?root=[&sources=<csv|all>] →
+ * `{ projectRoot, folderSkills, entries }`, plus `sources` / `sourceSkills`
+ * when platform-source discovery was requested.
+ */
+async function projectListRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
+  if (!projectGuard(req, res, 'GET')) return
+  const query = queryOf(req)
+  const root = await projectRootOf(query.get('root') ?? undefined)
+  const raw = query.get('sources')
+  if (raw === null) {
+    sendData(res, await projectReport(root), 'done')
+    return
+  }
+  const selection = projectSourceSelection(raw)
+  if ('error' in selection) {
+    throw new HttpError(400, 'invalid-source', {
+      message: selection.error,
+      valid: [...PROJECT_SOURCE_IDS],
+    })
+  }
+  sendData(res, await projectReport(root, { sources: selection.configs }), 'done')
+}
+
+interface ProjectSourceLinkTarget {
+  plan: ProjectLinkPlan
+  sourceDir: string
+  canonicalSourceId: string
+  sourceAliases: string[]
+}
+
+/** Resolve one platform source and build its plan for `root`. */
+async function planProjectSourceTarget(
+  root: string,
+  sourceId: string,
+): Promise<ProjectSourceLinkTarget> {
+  const location = await resolveProjectSource(root, sourceId)
+  if ('error' in location) throw projectSourceHttpError(sourceId, location)
+  const plan = await planProjectSourceLink(root, location)
+  return {
+    plan,
+    sourceDir: location.dir,
+    canonicalSourceId: location.config.id,
+    sourceAliases: [...location.config.aliases],
+  }
+}
+
+/** The synchronous preview shape of a source-mode project link. */
+function projectSourceLinkPreview(
+  root: string,
+  target: ProjectSourceLinkTarget,
+): Record<string, unknown> {
+  return {
+    projectRoot: root,
+    source: target.plan.source,
+    results: target.plan.results,
+    sourceId: target.canonicalSourceId,
+    sourceAliases: target.sourceAliases,
+  }
+}
+
+/** Validate, gate and accept a source-mode project-link job. */
+async function acceptProjectSourceLink(
+  res: RouteResponse,
+  root: string,
+  target: ProjectSourceLinkTarget,
+  body: Record<string, unknown>,
+): Promise<void> {
+  const { plan, canonicalSourceId } = target
+  // A source with no linkable outcome would start a job that can only fail or
+  // do nothing; answering the reason synchronously is the honest shape.
+  if (
+    !plan.results.some(
+      (result) =>
+        result.status === 'link' || result.status === 'replace' || result.status === 'unchanged',
+    )
+  ) {
+    throw new HttpError(400, 'no-linkable-skills', {
+      sourceId: canonicalSourceId,
+      source: plan.source,
+      results: plan.results,
+    })
+  }
+
+  requireConfirm(
+    res,
+    body,
+    `Link ${plan.results.length} skill(s) from the ${canonicalSourceId} source into the project skills directory?`,
+  )
+  await accept(res, 'project-link', `${root}+source:${canonicalSourceId}`, async (io) => {
+    await applyProjectLink(plan, io)
+    const summary = summarizeProjectLink(plan)
+    io.emit(
+      `Linked ${summary.linked} skill(s) from the ${canonicalSourceId} source into ${root}/.dsh/skills ` +
+        `(${summary.replaced} replaced, ${summary.failed} failed)\n`,
+    )
+    for (const result of plan.results) {
+      if (result.status === 'link' || result.status === 'replace') {
+        io.emit(`  + ${result.name} → ${result.target ?? '?'}\n`)
+      } else if (result.error !== undefined) {
+        io.emit(`  ✗ ${result.name}: ${result.error}\n`)
+      }
+    }
+  })
+}
+
+/**
+ * POST /skills-nexus/project/link — `{ root, dir, confirm? }` or
+ * `{ root, source, confirm? }`.
  *
  * Without `confirm` this is the synchronous preview: the plan the panel shows
  * before the user commits. With `confirm` the same plan runs as a job, since a
- * collection directory may yield many links and the panel needs pollable
- * progress — the same two-shape contract as `/import` and `/link`.
+ * collection directory or a platform source may yield many links and the panel
+ * needs pollable progress — the same two-shape contract as `/import` and
+ * `/link`.
  */
 async function projectLinkRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
   if (!projectGuard(req, res, 'POST')) return
   const body = await readJson(req)
   const root = await projectRootOf(strField(body, 'root'))
   const dir = strField(body, 'dir')
-  if (dir === undefined) throw new HttpError(400, 'missing-field', { field: 'dir' })
+  const sourceId = strField(body, 'source')
+  if (dir !== undefined && sourceId !== undefined) {
+    throw new HttpError(400, 'ambiguous-target', { fields: ['dir', 'source'] })
+  }
+  if (dir === undefined && sourceId === undefined) {
+    throw new HttpError(400, 'missing-field', { field: 'dir or source' })
+  }
 
-  const source = resolve(dir)
-  const unsupported = projectSourceError(source)
+  if (sourceId !== undefined) {
+    const target = await planProjectSourceTarget(root, sourceId)
+    if (boolField(body, 'confirm') !== true) {
+      sendData(res, projectSourceLinkPreview(root, target), 'done')
+      return
+    }
+    await acceptProjectSourceLink(res, root, target, body)
+    return
+  }
+
+  if (dir === undefined) {
+    throw new HttpError(400, 'missing-field', { field: 'dir or source' })
+  }
+  const sourceDir = resolve(dir)
+  const unsupported = projectSourceError(sourceDir)
   if (unsupported !== undefined) {
-    throw new HttpError(400, 'unsupported-source', { dir: source, message: unsupported })
+    throw new HttpError(400, 'unsupported-source', { dir: sourceDir, message: unsupported })
   }
   let isDir = false
   try {
-    isDir = (await stat(source)).isDirectory()
+    isDir = (await stat(sourceDir)).isDirectory()
   } catch {
     isDir = false
   }
-  if (!isDir) throw new HttpError(400, 'no-source', { dir: source })
+  if (!isDir) throw new HttpError(400, 'no-source', { dir: sourceDir })
+  const plan = await planProjectLink(root, sourceDir)
 
-  const plan = await planProjectLink(root, source)
   if (boolField(body, 'confirm') !== true) {
-    sendData(res, { projectRoot: root, source, results: plan.results }, 'done')
+    sendData(
+      res,
+      { projectRoot: root, source: plan.source, results: plan.results },
+      'done',
+    )
     return
   }
 
   requireConfirm(
     res,
     body,
-    `Link ${plan.results.length} skill(s) from "${source}" into the project skills directory?`,
+    `Link ${plan.results.length} skill(s) from "${sourceDir}" into the project skills directory?`,
   )
-  await accept(res, 'project-link', `${root}+${source}`, async (io) => {
+  await accept(res, 'project-link', `${root}+${sourceDir}`, async (io) => {
     await applyProjectLink(plan, io)
     const summary = summarizeProjectLink(plan)
     io.emit(
@@ -1306,6 +1475,120 @@ export function createNexusRoutes(deps: NexusRouteDeps = {}): RouteSpec[] {
     res.end(JSON.stringify({ data: { available: true, items: rows } }))
   }
 
+  /** Resolve a registered workspace to its project root with the shared error dialect. */
+  async function workspaceProjectRootFor(
+    registry: WorkspaceRegistryLike,
+    requested: string,
+  ): Promise<string> {
+    const resolved = await resolveWorkspaceTarget(registry, requested)
+    if (resolved.ok) return resolved.path
+    if (resolved.reason === 'invalid-path') {
+      throw new HttpError(400, 'invalid-workspace', 'workspace must be an absolute path')
+    }
+    if (resolved.reason === 'unavailable') {
+      throw new HttpError(503, 'workspace-unavailable', 'host registry threw')
+    }
+    if (resolved.reason === 'unregistered') {
+      throw new HttpError(400, 'workspace-unregistered', 'workspace path not registered')
+    }
+    throw new HttpError(409, 'unsafe-root', '.dsh or its skills subdirs are a symlink — refusing to traverse')
+  }
+
+  /** Validate the single-segment name shared by the workspace project mutations. */
+  function workspaceChildName(raw: string | undefined): string {
+    if (raw === undefined) throw new HttpError(400, 'missing-field', { field: 'name' })
+    if (raw === '.' || raw === '..' || raw.includes('/') || raw.includes('\\')) {
+      throw new HttpError(400, 'invalid-name', { name: raw })
+    }
+    return raw
+  }
+
+  async function workspaceProjectLinkRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
+    if (!projectGuard(req, res, 'POST')) return
+    const registry = getRegistry()
+    if (!registry) throw new HttpError(503, 'workspace-unavailable', 'host workspace registry not available')
+    const body = await readJson(req)
+    const requested = strField(body, 'workspace')
+    if (requested === undefined) throw new HttpError(400, 'missing-field', { field: 'workspace' })
+    const sourceId = strField(body, 'source')
+    if (sourceId === undefined) throw new HttpError(400, 'missing-field', { field: 'source' })
+    const root = await workspaceProjectRootFor(registry, requested)
+    const target = await planProjectSourceTarget(root, sourceId)
+    if (boolField(body, 'confirm') !== true) {
+      sendData(res, projectSourceLinkPreview(root, target), 'done')
+      return
+    }
+    await acceptProjectSourceLink(res, root, target, body)
+  }
+
+  async function workspaceProjectToggleRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
+    if (!projectGuard(req, res, 'POST')) return
+    const registry = getRegistry()
+    if (!registry) throw new HttpError(503, 'workspace-unavailable', 'host workspace registry not available')
+    const body = await readJson(req)
+    const requested = strField(body, 'workspace')
+    if (requested === undefined) throw new HttpError(400, 'missing-field', { field: 'workspace' })
+    const name = workspaceChildName(strField(body, 'name'))
+    const enabled = boolField(body, 'enabled')
+    if (enabled === undefined) throw new HttpError(400, 'missing-field', { field: 'enabled' })
+    const root = await workspaceProjectRootFor(registry, requested)
+    const kind = await projectEntryKind(root, name)
+    if (kind === undefined) throw new HttpError(404, 'not-found', { name })
+    const status =
+      kind === 'link'
+        ? await setProjectLinkEnabled(root, name, enabled)
+        : await setProjectFilesEnabled(root, name, enabled)
+    if (status === 'not-found') throw new HttpError(404, 'not-found', { name })
+    if (status === 'not-a-link' || status === 'not-files' || status === 'collision') {
+      throw new HttpError(409, status, { name })
+    }
+    const moved = status === 'enabled' || status === 'disabled'
+    sendData(res, { workspace: requested, name, enabled, kind, status }, moved ? 'pending' : 'done')
+  }
+
+  async function workspaceProjectRemoveRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
+    if (!projectGuard(req, res, 'POST')) return
+    const registry = getRegistry()
+    if (!registry) throw new HttpError(503, 'workspace-unavailable', 'host workspace registry not available')
+    const body = await readJson(req)
+    const requested = strField(body, 'workspace')
+    if (requested === undefined) throw new HttpError(400, 'missing-field', { field: 'workspace' })
+    const name = workspaceChildName(strField(body, 'name'))
+    const root = await workspaceProjectRootFor(registry, requested)
+    requireConfirm(
+      res,
+      body,
+      `Remove the project link "${name}"? Only the link is deleted; its target directory is untouched.`,
+    )
+    const status = await removeProjectLink(root, name)
+    if (status === 'not-found') throw new HttpError(404, 'not-found', { name })
+    if (status === 'not-a-link') throw new HttpError(409, 'not-a-link', { name })
+    sendData(res, { workspace: requested, name, status: 'removed' }, 'pending')
+  }
+
+  async function workspaceProjectRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
+    if (!projectGuard(req, res, 'GET')) return
+    const registry = getRegistry()
+    if (!registry) throw new HttpError(503, 'workspace-unavailable', 'host workspace registry not available')
+    const query = queryOf(req)
+    const requested = query.get('workspace')
+    if (!requested) throw new HttpError(400, 'missing-field', 'workspace query required')
+    const root = await workspaceProjectRootFor(registry, requested)
+    const raw = query.get('sources')
+    if (raw === null) {
+      sendData(res, { workspace: requested, ...(await projectReport(root)) }, 'done')
+      return
+    }
+    const selection = projectSourceSelection(raw)
+    if ('error' in selection) {
+      throw new HttpError(400, 'invalid-source', {
+        message: selection.error,
+        valid: [...PROJECT_SOURCE_IDS],
+      })
+    }
+    sendData(res, { workspace: requested, ...(await projectReport(root, { sources: selection.configs })) }, 'done')
+  }
+
   async function workspaceSkillsRoute(req: RouteRequest, res: RouteResponse): Promise<void> {
     const registry = getRegistry()
     if (!registry) throw new HttpError(503, 'workspace-unavailable', 'host workspace registry not available')
@@ -1369,5 +1652,9 @@ export function createNexusRoutes(deps: NexusRouteDeps = {}): RouteSpec[] {
     { kind: 'exact', path: '/skills-nexus/workspaces/list', handler: wrap(workspacesListRoute) },
     { kind: 'exact', path: '/skills-nexus/workspace/skills', handler: wrap(workspaceSkillsRoute) },
     { kind: 'exact', path: '/skills-nexus/workspace/toggle', handler: wrap(workspaceToggleRoute) },
+    { kind: 'exact', path: '/skills-nexus/workspace/project', handler: wrap(workspaceProjectRoute) },
+    { kind: 'exact', path: '/skills-nexus/workspace/project/link', handler: wrap(workspaceProjectLinkRoute) },
+    { kind: 'exact', path: '/skills-nexus/workspace/project/toggle', handler: wrap(workspaceProjectToggleRoute) },
+    { kind: 'exact', path: '/skills-nexus/workspace/project/remove', handler: wrap(workspaceProjectRemoveRoute) },
   ]
 }

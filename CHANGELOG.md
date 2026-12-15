@@ -4,6 +4,114 @@
 
 ## [Unreleased]
 
+**2026-12-14 · Changed · registered workspace 报告可折叠与文案统一**
+
+- **背景**：registered workspace 的 `load` 会展开大量平台来源与 project skills root 信息，操作结束后缺少收纳方式；项目页顶部说明仍只描述手填项目文件夹，registry 按钮文案也与手填区的 `refresh` 不一致。
+- **变更**：
+  - workspace 报告改用原生 `<details>` / `<summary>workspace details</summary>` 收纳，保留与 `optional: name / ref / subdir` 相同的左侧三角标记；`load` 始终用于加载/重新读取并展开报告，操作后点击三角可收起或重新展开，当前工作区状态不丢失。
+  - 项目页顶部说明改为覆盖 folder skills、`.dsh/skills{,-disabled}` 条目与只读平台项目来源，并明确 remove 只删除项目链接、不改来源或用户内容；工作区提示精简为 `.dsh entries and platform sources`，registry 按钮从 `refresh list` 改为 `refresh`，相关双语文档同步。
+- **验证方式**：`test/panel-workspaces.test.tsx` 增加项目页说明文案断言；`npm run typecheck`、`npm run lint`、`npm run test:build`、`npm run build:client` 与完整 `npm test`（1075 pass / 0 fail / 9 skipped）通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 同步。
+
+**2026-12-14 · Added · 面板 registered workspace 管理平台项目来源**
+
+- **背景**：registered workspace 的 `load` 此前只列真实目录，与手填 project folder 区的完整来源发现/链接能力不一致；新路由就绪后面板需要切换到 `/workspace/project*` 并在 workspace 区域提供完整的来源、链接与启停界面。
+- **变更**：
+  - `src/client/panel.tsx` 的 workspace 加载改为 `api.workspaceProject(path, 'all')`，保存 `workspaceReport` 与 `workspaceProjectError`；若服务端仍是旧版本（404），自动回退到旧 `workspaceSkills`，仅展示真实目录并隐藏平台来源区。
+  - workspace 区域在选中工作区行下渲染 `WorkspaceProjectView`：按 `report.sources` 顺序输出 14 个支持来源分组（`WorkspaceSourceGroup` + 复用 `ProjectSourceSkillRow`），仅 `available` 且 `linkable` 行提供 **link**（调用 `workspaceProjectSourceLink`、复用 `pollJob` 跟踪 `project-link` job 后重新加载报告）。
+  - **project skills root** 区展示链接与真实条目：新增 `ProjectEntryRow`，两类条目都有 **Switch**（调用 `workspaceProjectToggle`，由服务端按 `kind` 分派 link/files），只有链接行提供 **remove**（经 `RiskConfirmation` 确认后调用 `workspaceProjectRemove`）；真实条目与来源目录保持只读，删除仍只删链接。
+  - workspace 提示文案从 “scan its real .dsh entries” 改为 “scan its project skills root and supported platform sources”；保留旧 `WorkspaceSkillRow` 导出与回退渲染以兼容旧宿主和既有静态测试。
+- **验证方式**：`test/panel-workspaces.test.tsx` 保留原有分组/分隔线/首屏/`WorkspaceSkillRow` 断言，新增 `WorkspaceProjectView` / `WorkspaceSourceGroup` / `ProjectEntryRow` 静态渲染断言（来源分组、仅 available 行有 link、linked/disabled 无 link、link 行 Switch+remove、files 行仅 Switch、来源/skill 原因展示）；相关测试、`npm run typecheck`、`npm run test:build` 通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 同步。
+
+**2026-12-14 · Added · registered workspace 平台来源链接、启停与删除路由**
+
+- **背景**：`GET /workspace/project` 已能发现注册工作区的平台来源，但 workspace 区域还不能把这些来源 link 进 `.dsh/skills`，也不能区分 link/真实目录做启停或删除 project link；客户端也缺少对应方法。
+- **变更**：
+  - 新增 `POST /skills-nexus/workspace/project/link`（`{ workspace, source, confirm? }`）：经 `projectGuard`、注册表校验与 `.dsh` 链安全检查后复用现有来源解析/计划（抽取共享的 `planProjectSourceTarget` / `projectSourceLinkPreview` / `acceptProjectSourceLink`，与 `/project/link` 来源模式同一实现）。未确认返回同步预览（含 `sourceId`/`sourceAliases`）；确认时无 linkable 结果返回 `400 no-linkable-skills`，否则以 `project-link` job kind 受理并执行 `applyProjectLink`。
+  - 新增 `POST /skills-nexus/workspace/project/toggle`（`{ workspace, name, enabled }`）：校验单段名字后按 `projectEntryKind` 分派到 `setProjectLinkEnabled` 或 `setProjectFilesEnabled`，响应附加 `kind: 'link' | 'files'`；实际移动时 `hotReload: 'pending'`，`not-found` → 404、`not-a-link`/`not-files`/`collision` → 409。
+  - 新增 `POST /skills-nexus/workspace/project/remove`（`{ workspace, name, confirm: true }`）：先过 `requireConfirm`（与 `/project/remove` 同一文案），只删除 proven link；真实目录返回 `409 not-a-link`，成功 `hotReload: 'pending'`。
+  - `src/client/api.ts` 新增 `WorkspaceProjectReport`、`WorkspaceProjectToggleKind`、`WorkspaceProjectToggleResult` 类型与 `workspaceProject` / `workspaceProjectSourceLink` / `workspaceProjectToggle` / `workspaceProjectRemove` 方法；旧 `workspaceSkills` / `workspaceToggle` 保留且请求形状不变。
+  - 所有写入仍只发生在 `<projectRoot>/.dsh/skills{,-disabled}`，平台来源目录保持只读；未新增 `JobKind` 或 CLI 参数。
+- **验证方式**：`test/workspace-routes.test.ts` 覆盖 link 预览/确认 job/来源目录不变、非法来源与空结果、越界来源、`.dsh` 链 symlink、跨源与非回环拒绝、link 与真实目录 toggle 往返、无效名字与冲突、remove 确认与真实目录拒绝；`test/client-api.test.ts` 覆盖新方法 URL/请求体/confirm 与旧方法不变；`test/api.test.ts` 路由表计数同步为 26。相关测试与 `npm run typecheck` 通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md` 同步。
+
+**2026-12-14 · Added · registered workspace 项目报告路由（GET /workspace/project）**
+
+- **背景**：已登记工作区的 `load` 只调用 `listProjectFiles`，仅列出 `.dsh/skills{,-disabled}` 下的真实目录，看不到链接和 14 个平台项目来源；同一项目在手填 `project folder` 区却能看到完整报告，两个入口语义不一致。
+- **变更**：
+  - `GET /skills-nexus/workspace/project?workspace=<已登记路径>[&sources=<csv|all>]`：经 `projectGuard`（同源 + loopback）、注册表校验与 `.dsh` 链 symlink 检查后，以 `resolveWorkspaceTarget` 返回的 `projectRoot` 调用 `projectReport`；响应在原有报告形状上追加 `workspace`（请求的注册路径）。不带 `sources` 时不返回 `sources`/`sourceSkills`；`sources` 选择复用 `resolveProjectSourceSelection`，空值、未知来源、`all,qoder` 返回 `400 invalid-source`。
+  - `project.ts` 新增 `ProjectEntryKind` 与 `projectEntryKind(root, name)`：按 active 优先于 disabled 的顺序判定条目是 `link` 还是 `files`，为后续 workspace 启停分派提供统一判断。
+  - 旧 `GET /workspace/skills` 与 `POST /workspace/toggle` 行为保持不变。
+- **验证方式**：`test/workspace-routes.test.ts` 覆盖 503/400/409/403 拒绝、无 `sources` 旧形状、`sources=all` 的 14 来源与 `qoder` 技能、别名归一和非法选择、注册子目录回落到 `.git` 祖先 `projectRoot`；`test/project-sources.test.ts` 覆盖 `projectEntryKind` 的 active/disabled link 与 files、缺失、冲突与非法名。相关测试与 `npm run typecheck` 通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md` 同步。
+
+**2026-12-13 · Added · W3 项目来源映射（Kimi Code / Pi / Windsurf）**
+
+- **背景**：W1/W2 之后，`kimi-code`、`pi`、`windsurf` 仍是独立项目级目录但未纳入映射；`codex` 的 `.agents/skills` 与 `shared` 重合，`openclaw` 是工作区级，`workbuddy` 仍需确认路径，均不属于本次补齐范围。
+- **变更**：`PROJECT_SOURCE_CONFIGS` 追加 `kimi-code`（`.kimi-code/skills`）、`pi`（`.pi/skills`）、`windsurf`（`.windsurf/skills`）。映射共 16 个 ID（含 `qoder-cn`/`trae-cn` 别名）/ 14 个物理目录；CLI、HTTP 与面板自动继承，无新参数、无新路由。
+- **验证方式**：`test/project-sources.test.ts` 的全表断言扩到 W1/W2/W3；逐来源 fixture 增加 Kimi Code、Pi、Windsurf 的 `missing` → `ready` → 一个 bundle；项目级/用户级路径差异断言补三项；`api.test.ts` 的 `sources=all` 总数同步为 14；`codex`/`workbuddy`/`openclaw` 仍是未知项目来源。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 成对更新。
+
+**2026-12-13 · Fixed · 平台来源链接的大小写折叠与报告一致性**
+
+- **背景**：独立复核发现，在大小写不敏感的文件系统上，派生链接名（小写）可能命中磁盘上的 `MySkill`，而来源模式只按精确名索引，误判为空位后可能删除用户空目录或改指其他来源的链接；跨来源同名预检还会覆盖已 `linked` 的行，同一来源内的重复名在发现与计划之间也不一致。
+- **变更**：
+  - `project.ts` 新增 `projectEntryAt`：来源计划器与发现在 map 未命中时，按实际 `.dsh/skills{,-disabled}/<name>` 路径做 `existsAt` / `isLinkAt` / target 探测。大小写折叠的真实内容、外来链接与禁用条目都判 `collision`，不再进入 `link`。
+  - 跨来源同名预检只处理仍为 `available` 的行，`linked` / `disabled` 保留原状态，不再出现 `linked: true, state: "collision"`。
+  - 同一来源内多个 bundle 派生同名时，发现侧与计划器一致：第一个保留，后续标 `collision`。
+  - `paths.projectSourceSkillsDir` 拒绝含反斜杠的伪 POSIX 路径；Windows 上 `a\..\..\b` 不会绕过 `/` 分段检查逃出项目根。
+  - Windows 上 `project/list` 把 UNC 来源直接标为 `unsafe`，与链接模式的 `400 unsupported-source` 一致，避免面板先给出可点击行。
+  - `projectList(root, [])` 与不传来源同义，客户端不再生成空 `sources=` 让服务端返回 400。
+  - 面板对 `valid: false` 的可用行显示 `invalid frontmatter` 警告（不改变 `linkable`），来源行 link 按钮的 `aria-label` 明确作用于整个来源；CLI `available` 状态也会标注 frontmatter 无效。
+  - `link --from` 帮助与 README 示例改为引用完整来源列表，不再只列 W1。
+- **验证方式**：`test/project-sources.test.ts` 增大小写折叠用户内容 / 外来链接（大小写不敏感系统执行，敏感系统跳过）、跨来源已链接行、同来源重复名的发现状态与反斜杠拒绝；`test/client-api.test.ts` 增空来源数组回归。typecheck、test:build、lint、相关测试与完整 `npm test` 通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 同步；来源目录仍只读，写入目标仍只有 `.dsh/skills{,-disabled}`。
+
+**2026-12-13 · Added · W2 项目来源映射**
+
+- **背景**：W1 只覆盖 Qoder、Trae 与 `.agents`；W2 把平台文档已敲定的项目级目录补齐，同时保持来源只读边界不变。
+- **变更**：`PROJECT_SOURCE_CONFIGS` 追加 `codebuddy`（`.codebuddy/skills`）、`claude-code`（`.claude/skills`）、`copilot`（`.github/skills`）、`cursor`（`.cursor/skills`）、`opencode`（`.opencode/skills`）、`gemini`（`.gemini/skills`）、`zcode`（`.zcode/skills`）、`augment`（`.augment/skills`）。映射共 13 个 ID（含 `qoder-cn`/`trae-cn` 别名）/ 11 个物理目录；CLI、HTTP 与面板自动继承，无新参数、无新路由。
+- **边界**：`codex` 不加入——其项目级 `.agents/skills` 已由 `shared` 唯一承载。`workbuddy` 的项目级字面路径尚未获得官方确认，暂缓映射，不写推测性路径；`list`/`link` 会把这两个 ID 都作为未知来源拒绝。
+- **验证方式**：`test/project-sources.test.ts` 的映射表扩到 W1/W2 全表；逐 W2 来源验证 `missing` → `ready` → 一个 bundle；新增 `copilot`/`opencode` 项目级与用户级路径不同的断言；`codex`/`workbuddy` 仍是未知来源；W1 用例无回归。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 成对更新。
+
+**2026-12-13 · Added · 面板与 HTTP 展示/链接平台项目来源（W1）**
+
+- **背景**：P2 已让 CLI 能按来源链入项目技能，但面板只能看到文件夹自身与 `.dsh`，HTTP 也没有来源查询/链接入口。
+- **变更**：
+  - `GET /skills-nexus/project/list` 新增可选 `sources=<csv|all>`：不带时报告形状逐字节不变；带时追加 `sources[]`/`sourceSkills[]`。空值、未知 ID、`all,qoder` 返回 400 `invalid-source`；只读发现失败保持 200，以 `sources[].state` 呈现。
+  - `POST /skills-nexus/project/link` 接受 `{ root, source }`：`dir`/`source` 同时出现返回 400 `ambiguous-target`，都不给返回 400 `missing-field`；未知 ID 400 `invalid-source`、缺失 400 `no-source`、逃逸 400 `unsafe-source`、UNC 400 `unsupported-source`。预览追加 `sourceId`/`sourceAliases`；确认时若没有任何 `link`/`replace`/`unchanged` 结果则 400 `no-linkable-skills`；job key 为 `root+source:<id>`，仍复用 `project-link`。
+  - `src/client/api.ts` 增加 `ProjectSourceInfo`/`ProjectSourceSkill` 类型与 `projectList(root, sources?)`、`projectSourceLink(root, source, confirm?)`；不传来源选择时 `projectList` 的 URL 逐字节保持旧形状。
+  - 面板项目页新增 **platform sources** 区：按来源分组、逐技能显示 `source skill`/`linked`/`disabled`/`collision`/`invalid`/`unsafe`/`flat .md`，仅 `available` 行提供 **link**；点一行链接整个来源，启停/删除仍在 project skills root 区。改根或刷新失败会清空来源状态，旧宿主缺少字段时整区隐藏。
+- **验证方式**：`test/api.test.ts` 增来源查询/链接/错误码/无结果确认；`test/client-api.test.ts` 增查询串与请求体；`test/panel-render.test.tsx` 增 `ProjectSourceSkillRow` 状态矩阵。typecheck、lint 与相关测试通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md`、`docs/build-on-nexus.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md` 成对更新。
+- **不做**：W2 映射与 workbuddy 查证留待 P4。
+
+**2026-12-13 · Added · CLI 链接平台项目来源（W1）**
+
+- **背景**：P1 已能从项目内发现 Qoder、Trae、`.agents` 的项目级技能，但 CLI 只能手输来源目录，也没有办法按来源 ID 预览或链接；项目报告里的来源数据只能从库函数拿到。
+- **变更**：
+  - `project.ts` 新增 `planProjectSourceLink(root, location)`：复用来源解析与 `includeRoot:false` 容器扫描，逐个技能派生链接名并检查 realpath containment；来源模式比目录模式严格——只有规范目标已位于同一来源内的活动链接才可 `replace`，其他来源的活链接/悬空链接、真实用户内容、同名禁用条目一律 `collision`，避免链入一个来源时改坏另一个来源。
+  - `link --project --from <source>`：接受来源 ID 或别名（如 `qoder-cn`），一次链接一个来源；与目录位置参数、`--group`、`--source-dir`、`--trae-cn-dir`、`--force` 互斥。未知来源退出 2，来源缺失/不安全退出 1。JSON 报告在原有形状上追加 `sourceId`/`sourceAliases`，`source` 为来源目录。
+  - `list --project --sources <csv|all>`：只读发现一个或多个项目来源；不传时输出与旧版完全一致，传了才追加 `sources[]`/`sourceSkills[]`。人类表格按来源分组显示 `ready`/`missing`/`not-a-directory`/`unsafe`/`duplicate` 与逐技能状态；`--sources` 与 `--names`/`--all` 互斥，且必须配 `--project`。
+  - `--help` 与四个 shell 补全模板同步 `--from`、`--sources`；来源目录仍只读，写入目标只有 `<project>/.dsh/skills{,-disabled}`，不写 manifest、不新增 HTTP 路由。
+- **验证方式**：`test/project-sources.test.ts` 增来源计划矩阵（可用/unchanged/replace、外来链接/真实内容/禁用条目拒绝、扁平 `.md`、同来源重名、根 `SKILL.md` 忽略）；`test/args.test.ts` 增 `--from`/`--sources` 解析与互斥；`test/cli-project.test.ts` 增进程级 `link --project --from`、`list --project --sources`、未知/缺失来源退出码与旧报告不变；`test/completions.test.ts` 更新 flag 漂移守卫。相关 159 例通过。
+- **文档**：`README_FULL.md`/`.zh-CN.md`、`docs/sources-and-packages.md`/`.zh-CN.md`、`docs/verify-project-skills.md`/`.zh-CN.md`、`docs/build-on-nexus.md`/`.zh-CN.md`、`docs/ARCHITECTURE.md`/`.zh-CN.md` 成对更新。
+- **不做**：HTTP 路由与面板接线留待 P3；W2 映射留待 P4。
+
+**2026-12-13 · Added · 项目级平台来源只读发现（W1）**
+
+- **背景**：项目作用域此前只扫描项目根自身（`SKILL.md` / 一级子目录 / 扁平 `.md`），无法看到 Qoder、Trae、`.agents` 等平台放在项目内的技能目录；链接只能手输绝对目录，来源目录的知识没有进入同一份只读报告。
+- **变更**：
+  - `paths.ts` 新增 `projectSourceSkillsDir(projectRoot, relativeDir)`：只接受非空、非绝对、无 `.`/`..`/空段的 POSIX 相对路径，业务层不再散落 `.qoder/skills` 字面量。
+  - `locator.ts` / `resolve.ts` 新增 `includeRoot`（默认 `true`，旧调用零变化）；`false` 时跳过来源根 `SKILL.md`，并在扁平 `.md` 循环中显式跳过 `SKILL.md`，容器目录不会被根文件遮蔽。
+  - `project.ts` 新增 W1 映射：`qoder`/`qoder-cn` → `.qoder/skills`、`trae`/`trae-cn` → `.trae/skills`、`shared` → `.agents/skills`（5 个 ID / 3 个物理目录），`resolveProjectSourceSelection` 支持别名、去重、`all` 与固定映射顺序，`resolveProjectSource` 为链接模式解析单一来源并返回机器可读错误码。
+  - `projectReport(root, { sources })` 只读追加 `sources`/`sourceSkills`：来源状态分 `ready`/`missing`/`not-a-directory`/`unsafe`/`duplicate`，技能状态分 `available`/`linked`/`disabled`/`collision`/`invalid`/`unsafe`/`unsupported-flat`；来源根、技能文件与资源目录均做 `realpath` containment，逃逸项目或来源根即 `unsafe`，跨来源同名预检只覆盖已选来源。
+  - 来源目录全程只读：唯一写入目标仍是 `<project>/.dsh/skills{,-disabled}`，不写 manifest、不克隆、不复制、不新增 HTTP 路由。
+- **验证方式**：新增 `test/project-sources.test.ts`（映射/别名/去重、缺失/非目录/unsafe/duplicate、根 `SKILL.md` 遮蔽、扁平 `.md`、invalid、linked/disabled/collision、跨来源同名、来源树哈希不变），登记 `package.json` 测试清单；`test/locator.test.ts`、`test/resolve.test.ts` 补 `includeRoot` 语义；相关 34 例通过。
+- **不做**：CLI/HTTP/面板接线留待 P2/P3；W2 映射与 `workbuddy` 实测留待 P4；不做选择性 `--skill` 链接、不接管平台目录启停、不做多工作区批量扫描。
+
 **2026-11-30 · Docs · 修复两处 README/docs 死链**
 
 - **背景**：(1) 首页「社区验证演练」列表引用 `docs/verify-switch-version.md`，该文件从未存在（首页拆分时按功能清单罗列，演练文档未写、链接先上）；同一行「add/update JSON」项指向的是版本锁定文档，与前面「版本锁定」项重复；中文版「更新流水线」误链英文版。(2) `docs/verify-collection-support.md` / `.zh-CN.md` 用仓库根视角路径 `docs/subdir-design.md` 作 href，从 `docs/` 目录解析成 `docs/docs/subdir-design.md`。两处在 GitHub 与 npm 页面（相对链接改写为 GitHub）均 404。

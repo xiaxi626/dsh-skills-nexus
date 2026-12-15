@@ -65,3 +65,16 @@ test('isValidSkillName accepts kebab-case and rejects PascalCase', () => {
   assert.equal(resolve.isValidSkillName('-skill'), false)
   assert.equal(resolve.isValidSkillName(''), false)
 })
+
+test('previewSkills includeRoot:false discovers the container contents only', async () => {
+  const container = join(skillsDir, 'container-preview')
+  await writeSkill('container-preview/SKILL.md', '---\nname: marker\ndescription: marker\n---\nB')
+  await writeSkill('container-preview/inner/SKILL.md', '---\nname: inner\ndescription: inner\n---\nB')
+  await writeSkill('container-preview/flat.md', '---\nname: flat\ndescription: flat\n---\nB')
+
+  const authoritative = await resolve.previewSkills(container)
+  assert.deepEqual(authoritative.map((skill) => skill.name), ['marker'])
+
+  const containerSkills = await resolve.previewSkills(container, { includeRoot: false })
+  assert.deepEqual(containerSkills.map((skill) => skill.name).sort(), ['flat', 'inner'])
+})

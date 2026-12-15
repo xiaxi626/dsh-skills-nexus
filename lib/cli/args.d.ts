@@ -65,6 +65,8 @@ export interface ListOptions {
     projectRoot?: string;
     /** Join the project links and the global entries into one human table. */
     all: boolean;
+    /** `--sources <csv|all>`: discover platform project sources; requires `project`. */
+    sources?: string[];
 }
 /**
  * Parse `list` args. `list` has no positional form and two boolean flags,
@@ -232,8 +234,10 @@ export interface AdoptOptions {
  */
 export declare function parseAdoptArgs(argv: string[]): AdoptOptions;
 export interface LinkCLIOptions {
-    /** 来源标识，由位置参数指定。 */
+    /** 来源标识，由位置参数指定；`--from` 模式下为来源 ID。 */
     source: string;
+    /** `--from <source>`：项目来源模式；与位置参数目录互斥。 */
+    from?: string;
     /** 覆盖当前来源的根目录。 */
     dirOverride?: string;
     /** dirOverride 的兼容别名。 */

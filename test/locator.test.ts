@@ -44,6 +44,24 @@ test('root SKILL.md is authoritative for the whole repo', async () => {
   assert.equal(found[0]!.resourceBase, repo)
 })
 
+test('includeRoot:false treats the directory as a container', async () => {
+  const repo = join(root, 'container')
+  await mkdir(join(repo, 'sub'), { recursive: true })
+  await writeFile(join(repo, 'SKILL.md'), '# container marker', 'utf8')
+  await writeFile(join(repo, 'sub', 'SKILL.md'), '# sub', 'utf8')
+  await writeFile(join(repo, 'flat.md'), '# flat', 'utf8')
+  await writeFile(join(repo, 'README.md'), '# readme', 'utf8')
+
+  const found = await locateSkillFiles(repo, { includeRoot: false })
+  assert.deepEqual(
+    found.map((entry) => entry.skillFile).sort(),
+    [join(repo, 'flat.md'), join(repo, 'sub', 'SKILL.md')].sort(),
+  )
+  // The root file is a container marker, never a flat skill of its own.
+  assert.ok(found.every((entry) => entry.skillFile !== join(repo, 'SKILL.md')))
+  assert.ok(found.some((entry) => entry.resourceBase === join(repo, 'sub')))
+})
+
 test('subdirectory bundles: one result per <name>/SKILL.md', async () => {
   const repo = join(root, 'bundle')
   await mkdir(join(repo, 'alpha'), { recursive: true })

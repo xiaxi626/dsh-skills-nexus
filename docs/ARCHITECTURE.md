@@ -78,6 +78,12 @@ dsh-skills-nexus link --project /path/to/skill-dir
    └─ create symlink → <projectRoot>/.dsh/skills/<dir-name>/ → points to skill dir
    └─ no manifest entry, no clone, no copy
 
+dsh-skills-nexus link --project --from qoder
+   └─ map the source ID/alias to its settled project directory (W1/W2/W3)
+   └─ read-only scan of the source container (root SKILL.md ignored)
+   └─ create one symlink per bundle under <projectRoot>/.dsh/skills
+   └─ an existing link is only repointed when it already resolves inside that source
+
 DSH filesystem provider (official, built-in)
    └─ scans ~/.dsh/skills/ → discovers all symlinked skills automatically
    └─ reads each SKILL.md's frontmatter + body
@@ -116,6 +122,22 @@ Key design points:
   for a directory with no usable ASCII characters. Writes serialize per
   project + name through the shared file lock, and the manifest lock is never
   taken because the manifest is never touched.
+- **Platform project sources are read-only discovery**: `list --project
+  --sources` and `link --project --from` map a source ID/alias to a settled
+  project-relative directory (W1: `.qoder/skills`, `.trae/skills`,
+  `.agents/skills`; W2: `codebuddy`, `claude-code`, `copilot`, `cursor`,
+  `opencode`, `gemini`, `zcode`, `augment`; W3: `kimi-code`, `pi`, `windsurf`),
+  realpath-check the source root and every skill file against the project, and
+  never write inside the source.
+  The source root is a container, so its own `SKILL.md` is ignored; flat `.md`
+  skills are reported but cannot be linked as directories. Source-mode link
+  planning is stricter than directory mode: only a link whose canonical target
+  is already inside the same source may be replaced, so sources never repoint
+  each other. The
+  same planner backs `GET /project/list?sources=` and `POST /project/link
+  { source }`; the project panel renders one group per source from that report
+  and exposes a **link** action only on an `available` row, so CLI, HTTP and
+  panel cannot drift.
 - **Explicit package locks are manifest facts**: `import --locked` records
   `locked: true` after checking out the package's exact commit. Health checks
   do not infer this flag from detached HEAD, so ordinary tag/commit pins remain
@@ -209,7 +231,22 @@ Authorisation is explicit, never inferred from a path string:
 - a relative or absolute path that no row names is refused — the registry is the
   only issuer of permission.
 
-Writes are a single `rename` between the two roots, and real directories only.
+`GET /workspace/project` feeds the registered-workspace panel from the same
+`projectReport(projectRoot, { sources })` the manual project folder uses: the
+registered path is only the authorisation key, while the report scans the
+resolved `projectRoot` (nearest `.git` ancestor) for `.dsh` entries and the 14
+settled platform project sources. The legacy `/workspace/skills` route stays for
+older clients.
+
+The workspace project routes (`/workspace/project/link`, `/toggle`, `/remove`)
+write only under `<projectRoot>/.dsh/skills{,-disabled}`: linking a platform
+source creates a junction/symlink, toggling moves a link or a real entry between
+the two roots via `projectEntryKind`, and removal deletes only a proven link.
+Platform source directories stay read-only, exactly like the manual project
+folder routes.
+
+The legacy `/workspace/toggle` route writes a single `rename` between the two
+roots, and real directories only.
 Links stay in the link channel: `setProjectFilesEnabled()` answers `not-files`
 instead of moving a junction, while `setProjectLinkEnabled()` still answers
 `not-a-link` for a real directory. Location is the only state, so neither mode

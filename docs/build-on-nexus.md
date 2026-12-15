@@ -368,6 +368,22 @@ has its own four report shapes instead of reusing `list --json` /
   a valid skill); the **name** shown in the UI comes from there, not from the
   filesystem entry name.
 - `projectRoot` is the resolved absolute project root.
+- With `--sources <csv|all>`, the same report additionally carries
+  `sources[]` (`id`, `label`, `aliases`, `relativeDir`, `dir`, `present`,
+  `state` ∈ `ready` | `missing` | `not-a-directory` | `unsafe` | `duplicate`,
+  plus `error`/`duplicateOf` when relevant) and `sourceSkills[]` (`source`,
+  `aliases`, `name`, `target`, `skillFile`, `description`, `valid`, `linkable`,
+  `state` ∈ `available` | `linked` | `disabled` | `collision` | `invalid` |
+  `unsafe` | `unsupported-flat`, `linked`, `disabled`, `linkName`,
+  `conflictWith`). Without `--sources` both keys are absent, so the old shape
+  stays byte-compatible for existing consumers.
+- The project routes serve the same shapes:
+  `GET /project/list?root=&sources=<csv|all>` (no `sources` keeps the old
+  report) and `POST /project/link { root, source }` (preview, or a
+  `project-link` job with `confirm: true`). The source-mode preview adds
+  `sourceId`/`sourceAliases`; `dir` + `source` together answer
+  `400 ambiguous-target`, and a confirmed source with no linkable result
+  answers `400 no-linkable-skills`.
 
 `link --project --json`:
 
@@ -387,6 +403,10 @@ has its own four report shapes instead of reusing `list --json` /
   `collision` means a real directory or file owns the name (it is left in
   place); `invalid` means no DSH-valid name could be derived or the target is
   unusable (e.g. a UNC path on Windows). Both carry `error`.
+- In `--from <source>` mode, `source` is the platform source directory and the
+  report adds `sourceId` (canonical ID, e.g. `qoder` for `qoder-cn`) and
+  `sourceAliases`. A link owned by another source is `collision`, not
+  `replace`, so linking one source never repoints another source's links.
 - With `--dry-run` the same report describes the plan and nothing is written.
 - `summary.failed` counts `collision` / `invalid` / attempted-and-failed
   items; the exit code is `1` when it is non-zero.

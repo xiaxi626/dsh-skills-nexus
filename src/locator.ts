@@ -19,6 +19,16 @@ export interface LocatedSkill {
   resourceBase: string
 }
 
+export interface LocateSkillFilesOptions {
+  /**
+   * Treat `<dir>/SKILL.md` as the authoritative skill for the whole directory
+   * (default `true`). Container layouts — e.g. a platform's project-level
+   * `skills/` folder — pass `false` so a root file cannot shadow the bundles
+   * discovered one level below it.
+   */
+  includeRoot?: boolean
+}
+
 async function isFile(p: string): Promise<boolean> {
   try {
     return (await stat(p)).isFile()
@@ -27,10 +37,15 @@ async function isFile(p: string): Promise<boolean> {
   }
 }
 
-export async function locateSkillFiles(dir: string): Promise<LocatedSkill[]> {
+export async function locateSkillFiles(
+  dir: string,
+  options: LocateSkillFilesOptions = {},
+): Promise<LocatedSkill[]> {
+  const includeRoot = options.includeRoot ?? true
+
   // 1. Root SKILL.md is authoritative for the whole repo.
   const rootSkill = join(dir, 'SKILL.md')
-  if (await isFile(rootSkill)) {
+  if (includeRoot && (await isFile(rootSkill))) {
     return [{ skillFile: rootSkill, resourceBase: dir }]
   }
 
@@ -68,6 +83,9 @@ export async function locateSkillFiles(dir: string): Promise<LocatedSkill[]> {
   ]
   for (const entry of entries) {
     if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+    // With includeRoot disabled the root SKILL.md is a container marker, not a
+    // flat skill; without this explicit skip it would be picked up here.
+    if (!includeRoot && entry.name.toLowerCase() === 'skill.md') continue
     const stem = entry.name.toLowerCase().replace(/\.md$/, '')
     if (SKIPPED_DOC_PREFIXES.some((p) => stem === p || stem.startsWith(`${p}.`))) continue
     results.push({ skillFile: join(dir, entry.name), resourceBase: dir })

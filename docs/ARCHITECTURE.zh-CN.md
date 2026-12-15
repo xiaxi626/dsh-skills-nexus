@@ -77,6 +77,12 @@ dsh-skills-nexus link --project /path/to/skill-dir
    └─ 创建 symlink → <projectRoot>/.dsh/skills/<目录名>/ → 指向技能目录
    └─ 不写 manifest、不克隆、不复制
 
+dsh-skills-nexus link --project --from qoder
+   └─ 把来源 ID/别名映射到已敲定的项目目录（W1/W2/W3）
+   └─ 只读扫描来源容器（忽略来源根 SKILL.md）
+   └─ 每个技能包在 <projectRoot>/.dsh/skills 下创建一条 symlink
+   └─ 已有链接只有规范目标仍在该来源内时才改指向
+
 DSH filesystem provider（官方内置）
    └─ 扫描 ~/.dsh/skills/ → 自动发现所有 symlink 指向的 skill
    └─ 读取每个 SKILL.md 的 frontmatter + body
@@ -91,6 +97,7 @@ DSH filesystem provider（官方内置）
 - **enable/disable 轻量**：只是创建/删除 symlink，克隆数据始终保留在 `repos/` 中。
 - **外部条目（`link` 通道）**：`ownership: 'external'` 的条目指向用户拥有的目录。`entrySkillDir(entry)` 对这些条目返回外部目录（对管理条目返回克隆目录）。`remove` 只删除链接和 manifest 条目，不删除目标目录。外部条目携带 `groupPath` 用于层级分组；`enable`/`disable --group <path>` 按前缀批量切换条目。
 - **项目作用域只碰文件系统**：`link --project` / `list --project` / `remove --project` / `doctor --project` 作用于 `<projectRoot>/.dsh/skills`——provider 在 rank 100 扫描、先于用户级根。这里没有 manifest 条目、没有克隆、没有复制：目录本身就是记录。`remove --project` 只删被 `isLinkAt` 证实的链接，用户 vendored 进来的真实目录或文件会被报成 `not-a-link` 并原样保留。链接名取自技能的目录名（provider 就是按目录名识别技能），frontmatter 名只在目录名不含可用 ASCII 字符时兜底。写入按「项目 + 名字」走共享文件锁串行化；因为不碰 manifest，所以不取 manifest 锁。
+- **平台项目来源是只读发现**：`list --project --sources` 与 `link --project --from` 把来源 ID/别名映射到已敲定的项目相对目录（W1：`.qoder/skills`、`.trae/skills`、`.agents/skills`；W2：`codebuddy`、`claude-code`、`copilot`、`cursor`、`opencode`、`gemini`、`zcode`、`augment`；W3：`kimi-code`、`pi`、`windsurf`），对来源根和每个技能文件做针对项目的 realpath containment，从不写入来源。来源根是容器，因此它自己的 `SKILL.md` 被忽略；扁平 `.md` 技能只报告、不能按目录链接。来源模式的链接计划比目录模式更严格：只有规范目标已经位于同一来源内的链接才可替换，因此来源之间绝不会互相改指向。同一个计划器支撑 `GET /project/list?sources=` 与 `POST /project/link { source }`；项目面板按报告逐来源分组，只在 `available` 行提供 **link**，CLI、HTTP 与面板不会漂移。
 - **显式 package lock 是 manifest 事实**：`import --locked` 检出包记录的精确 commit 后写入 `locked: true`。健康检查不会根据 detached HEAD 推导该字段，因此普通 tag/commit pin 仍可区分；成功执行 `switch-version` 后显式锁被清除。
 
 ## SKILL.md 发现规则（每个克隆仓库内）
@@ -159,7 +166,11 @@ Project 页签还能直接进入用户没有手填的项目：web 宿主通过 `
 - 项目根及其 `.dsh`、`.dsh/skills`、`.dsh/skills-disabled` 各级不得是符号链接或 junction（`unsafe-root`），避免链接把移动操作重定向到项目之外；
 - 任何未被某行登记的路径都会被拒绝——注册表是唯一的授权签发者。
 
-写操作只有一次 `rename`，且只针对真实目录。链接留在链接通道：`setProjectFilesEnabled()` 对链接返回 `not-files` 而不是移动 junction，`setProjectLinkEnabled()` 对真实目录仍返回 `not-a-link`。位置就是唯一状态，两种模式都不读也不写 manifest。手填 project folder 与链接流程保持不变；已登记工作区块是纯增量，位于 Project 页签中它们之上。
+`GET /workspace/project` 用与手填项目文件夹相同的 `projectReport(projectRoot, { sources })` 喂给已登记工作区面板：注册路径只作为授权 key，报告实际扫描解析出的 `projectRoot`（最近的 `.git` 祖先）中的 `.dsh` 条目与 14 个已敲定平台项目来源。旧 `/workspace/skills` 路由保留给旧客户端。
+
+工作区项目路由（`/workspace/project/link`、`/toggle`、`/remove`）只在 `<projectRoot>/.dsh/skills{,-disabled}` 下写入：link 平台来源会创建 junction/symlink，toggle 通过 `projectEntryKind` 在两棵根之间移动链接或真实条目，remove 只删除已证明是链接的条目。平台来源目录保持只读，与手填项目文件夹路由完全一致。
+
+旧 `/workspace/toggle` 路由的写操作只有一次 `rename`，且只针对真实目录。链接留在链接通道：`setProjectFilesEnabled()` 对链接返回 `not-files` 而不是移动 junction，`setProjectLinkEnabled()` 对真实目录仍返回 `not-a-link`。位置就是唯一状态，两种模式都不读也不写 manifest。手填 project folder 与链接流程保持不变；已登记工作区块是纯增量，位于 Project 页签中它们之上。
 
 ### `.dsh/skills-disabled` 是随项目保存的禁用状态
 

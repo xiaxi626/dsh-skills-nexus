@@ -753,7 +753,7 @@ test('the emitted zsh template completes correctly in a real zsh', { skip: !HAS_
 
     assert.deepEqual(rest, [
       'add-flags|-- --name --ref --subdir --yes --json',
-      'link-flags|-- --dry-run --group --source-dir --trae-cn-dir --force --json --project --project-root',
+      'link-flags|-- --dry-run --group --source-dir --trae-cn-dir --force --json --project --project-root --from',
       'doctor-bare-dashes|-- --json --updates --quiet --project --project-root',
       'shell-values|-- bash zsh fish powershell',
       'update-names|alpha beta',

@@ -241,7 +241,9 @@ dsh-skills-nexus link --project <source-dir> --project-root <project-root> --dry
 ```bash
 dsh-skills-nexus link    --project /path/to/my-skill     # 链接一个技能目录
 dsh-skills-nexus link    --project /path/to/collection   # 每个发现的技能一条链接
+dsh-skills-nexus link    --project --from qoder          # 平台项目来源（完整 ID 见 list --sources 帮助）
 dsh-skills-nexus list    --project                       # 文件夹技能 + 项目条目（解析名称/描述）
+dsh-skills-nexus list    --project --sources trae,shared # 同时只读发现平台项目来源
 dsh-skills-nexus list    --all                           # 项目 + 全局，overrides/shadowed
 dsh-skills-nexus disable --project my-skill              # 把链接移出扫描根
 dsh-skills-nexus enable  --project my-skill              # 再移回来
@@ -284,10 +286,29 @@ files  my-skill  SKILL.md  —       <description>
   停用项目同名技能后，全局同名技能会重新可见。
 - **冲突。** 已有活动链接会被改指向（`replace`）；已指向同一目录是 `unchanged`；真实
   目录或文件是 `collision`，内容原样保留。
+- **平台项目来源。** `link --project --from <source>` 把编码平台放在项目内的技能
+  （W1：`qoder`/`qoder-cn` → `.qoder/skills`、`trae`/`trae-cn` → `.trae/skills`、
+  `shared` → `.agents/skills`；W2：`codebuddy`、`claude-code`、`copilot`、`cursor`、
+  `opencode`、`gemini`、`zcode`、`augment`；W3：`kimi-code`、`pi`、`windsurf`）
+  链进同一个 `.dsh/skills` 根。
+  `list --project --sources <csv|all>` 以只读方式发现它们，并逐来源报告 `ready` / `missing` /
+  `not-a-directory` / `unsafe` / `duplicate`。来源目录永远不被写入：来源根
+  `SKILL.md` 被忽略（该目录按容器处理），扁平 `.md` 只列出、不可链接；已有活链接或
+  悬空链接只有在其规范目标仍位于同一来源内时才会改指向——属于其他来源的链接是
+  `collision`，不是 `replace`。未知来源 ID 是用法错误（退出 2）；来源缺失/不安全
+  退出 1。
+- **面板来源区。** 刷新项目文件夹时也会请求已敲定的 W1/W2/W3 来源。**platform sources**
+  区按来源分组，逐行显示 `source skill` / `linked` / `disabled` / `collision` /
+  `invalid` / `unsafe` / `flat .md`，可用的行提供 **link**。点一行链接的是该来源的
+  全部可链接技能包，等同于 `link --project --from`；启停与删除仍在下面的
+  project skills root 区。缺失或不安全的来源保留一行原因；早于来源发现的旧宿主会
+  直接隐藏该区，不报错。
 - **机器输出。** `list --project --json` →
   `{ version, projectRoot, folderSkills[], entries[] }`，每个 folder skill / entry 都带解析
-  元数据与 `enabled`/`disabled` 状态；`link --project --json` →
-  `{ version, projectRoot, source, results[], summary }`；`enable|disable --project --json` →
+  元数据与 `enabled`/`disabled` 状态；`--sources` 追加 `sources[]` 与
+  `sourceSkills[]`，不传时报告形状不变；`link --project --json` →
+  `{ version, projectRoot, source, results[], summary }`，`--from` 模式额外带
+  `sourceId`/`sourceAliases`；`enable|disable --project --json` →
   `{ version, projectRoot, results[], summary }`；`remove --project --json` →
   `{ version, results[], summary }`，多一个 `not-a-link` 状态。`--all` 仅人读。
 - **Windows。** 项目链接和全局链接一样是 NTFS junction；UNC 目标会被前置拒绝，因为
@@ -394,7 +415,8 @@ dsh-skills-nexus adopt daily-trend-writer --url github:owner/repo --subdir skill
   页签会列出该文件夹自身的技能（解析后的名称/描述，逐行提供 **link**），以及
   `.dsh/skills` 下的条目（链接 vs 用户文件）。链接行带启停 **Switch**——停用会把链接移到
   `.dsh/skills-disabled`，目标目录不动——以及 **remove**；`user files` 行只读。手填的根按
-  会话有效、不持久化；它上方另有一个**已登记工作区（.dsh）**区块，读取宿主注册表（见下）；
+  会话有效、不持久化；它上方另有一个**已登记工作区（.dsh）**区块，读取宿主注册表并展示
+  同一份项目报告——project skills root 加全部受支持平台来源——提供 link、启停与确认后 remove（见下）；
 - 管理**外部条目**（由 CLI `link trae-cn` / `link trae` / `link qoder` / `link qoder-cn` / `link codebuddy` / `link workbuddy` 创建）——面板以 `linked directory` 标签显示它们及其外部路径，支持启用/禁用和删除（删除只移除链接，不碰用户目录）；
 - 带 `groupPath` 的条目（如来自 `link trae-cn`）渲染在可折叠的 L1 组头下，带组级 Switch（✓/○/◐ 表示 on/off/mixed）——切换组 Switch 批量启用或禁用该组所有条目；
 - 在工具栏过滤列表——搜索框按名字或 url 匹配；右侧的徽标在有待更新条目时显示待更新数量，并常驻显示已注册技能总数；
@@ -412,36 +434,47 @@ dsh-skills-nexus adopt daily-trend-writer --url github:owner/repo --subdir skill
 
 项目页签顶部还有一个**已登记工作区**区块，用来管理 DSH 已经登记过的项目，无需手填
 路径。打开页签时会自动读取一次宿主通过 `ctx.get('workspaceRegistry')` 暴露的注册表
-（由 `@deepseek-ai/dsh-web-app` 提供）；**refresh list** 按钮用于按需重新读取：
+（由 `@deepseek-ai/dsh-web-app` 提供）；**refresh** 按钮用于按需重新读取：
 
 - 所有已登记工作区按 title/path 逐行列出，每行一个 **load** 按钮；加载某个工作区
   时只扫描**该工作区登记的路径**，一次只加载一个——不在注册表里的目录不会出现在这里，
-  请改用下方的手填输入框。
-- 区块只列 `.dsh/skills` 与 `.dsh/skills-disabled` 下的**真实目录**，每行一个启停
-  **Switch**（`active dir` / `disabled dir`）。链接不在这里出现——它们属于下方的链接通道。
-- 停用真实条目会把它 rename 到 `.dsh/skills-disabled/`，所以禁用状态**随项目保存**，
-  不是独立的状态文件。DSH 取消工作区登记后该目录仍留在原处；重新登记同一路径即可恢复
-  之前的禁用状态。nexus 不会自动删除它——不需要时请自行删除该目录，或把
-  `.dsh/skills-disabled/` 加进 `.gitignore`。
+  请改用下方的手填输入框。展开的报告收在原生 **workspace details** 折叠区里；操作完
+  点击左侧的三角形即可收起，再点一次重新打开。报告把该路径解析到 `projectRoot`（最近的 `.git` 祖先），
+  展示完整项目报告：**project skills root**（链接与真实条目）以及全部 14 个受支持
+  **platform sources**，按来源分组显示 `ready` / `missing` / `unsafe` / duplicate 状态，
+  逐技能显示 `source skill` / `linked` / `disabled` / `collision` / `invalid` / `flat .md` 标签。
+- 平台来源是只读发现。`available` 行的 **link** 作用于整个来源（`project-link` job），
+  来源 `SKILL.md` 与目录绝不修改，链接出现在 project skills root 下；已有链接与 disabled 行没有 link 按钮。
+- **project skills root** 区同时列出 `.dsh/skills` 与 `.dsh/skills-disabled` 下的链接和真实目录/文件。
+  每行都有启停 **Switch**：停用把链接或真实条目移到 `.dsh/skills-disabled/`，启用再移回。
+  只有 `link` 行提供 **remove**，经确认后只删除链接，目标目录保持不动；真实条目与平台来源目录绝不删除或编辑。
+- 停用条目会把状态保存在项目内的 `.dsh/skills-disabled/`，不是独立的状态文件。DSH 取消工作区
+  登记后该目录仍留在原处；重新登记同一路径即可恢复之前的禁用状态。nexus 不会自动删除它——
+  不需要时请自行删除该目录，或把 `.dsh/skills-disabled/` 加进 `.gitignore`。
 - 授权是显式的：路径必须已登记、目录仍存在，且项目根的 `.dsh` / `.dsh/skills` /
-  `.dsh/skills-disabled` 任一层不得是符号链接或 junction。写操作只有一次 `rename`，
-  不触碰目录内容，也不写 manifest。
+  `.dsh/skills-disabled` 任一层不得是符号链接或 junction。写入只发生在
+  `.dsh/skills{,-disabled}` 下，不触碰目录内容，也不写 manifest。
 
-对应三条内部路由（面板管道，不是稳定机器接口）：
+对应内部路由（面板管道，不是稳定机器接口）：
 
 | 路由 | Body / query | 返回 |
 |---|---|---|
 | `GET /skills-nexus/workspaces/list` | — | `{ data: { available, items[] } }` |
+| `GET /skills-nexus/workspace/project` | `?workspace=<已登记路径>[&sources=<csv\|all>]` | `{ data: { workspace, projectRoot, folderSkills, entries, sources?, sourceSkills? } }` |
+| `POST /skills-nexus/workspace/project/link` | `{ workspace, source, confirm? }` | 预览；确认时 `202 { data: { jobId } }` |
+| `POST /skills-nexus/workspace/project/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, kind, status } }` |
+| `POST /skills-nexus/workspace/project/remove` | `{ workspace, name, confirm: true }` | `{ data: { workspace, name, status: 'removed' } }` |
 | `GET /skills-nexus/workspace/skills` | `?workspace=<已登记路径>` | `{ data: { workspace, entries[] } }` |
 | `POST /skills-nexus/workspace/toggle` | `{ workspace, name, enabled }` | `{ data: { workspace, name, enabled, status } }` |
 
-没有 workspace 注册表的 headless 宿主上，列表返回 `available: false`，两条写入路由返回
-`503 workspace-unavailable`；面板会显示说明，不会静默回退到未登记路径。toggle 遇到链接
-返回 `status: 'not-files'`，提示改用链接通道。
+没有 workspace 注册表的 headless 宿主上，列表返回 `available: false`，其余工作区路由返回
+`503 workspace-unavailable`；面板会显示说明，不会静默回退到未登记路径。新面板使用
+`/workspace/project*` 路由；旧服务端对该路由返回 404 时，面板回退到旧 `/workspace/skills`
+的仅真实目录视图。旧 `/workspace/toggle` 行为不变，遇到链接返回 `status: 'not-files'`。
 
 **热加载。** 链接变化由官方 filesystem provider 的 watcher 拾取，面板操作在稳定窗口内即对运行中的宿主生效——无需重启。宿主未启用 watcher 时，面板会明说该变更在下次宿主启动时生效。
 
-**HTTP 接口（内部）。** 面板与 `/skills-nexus/*` 路由通信——GET 为 ping / list / doctor / project/list / workspaces/list / workspace/skills / job 轮询；POST 为 add / import / adopt / remove / update / check-updates / switch-version / toggle / toggleGroup / link / project/link / project/remove / workspace/toggle / export / job cancel。成功返回 `{ data, hotReload }`，长操作以 `202 { data: { jobId } }` 受理，所有变更路由均做同源校验（remove 额外仅接受 loopback）。这些路由是面板自身的管道——**不**属于[在 nexus 之上构建](docs/build-on-nexus.zh-CN.md)承诺的稳定机器接口；工具开发者请继续 shell out 调 CLI。
+**HTTP 接口（内部）。** 面板与 `/skills-nexus/*` 路由通信——GET 为 ping / list / doctor / project/list / workspaces/list / workspace/project / workspace/skills / job 轮询；POST 为 add / import / adopt / remove / update / check-updates / switch-version / toggle / toggleGroup / link / project/link / project/remove / workspace/project/link / workspace/project/toggle / workspace/project/remove / workspace/toggle / export / job cancel。成功返回 `{ data, hotReload }`，长操作以 `202 { data: { jobId } }` 受理，所有变更路由均做同源校验（remove 额外仅接受 loopback）。这些路由是面板自身的管道——**不**属于[在 nexus 之上构建](docs/build-on-nexus.zh-CN.md)承诺的稳定机器接口；工具开发者请继续 shell out 调 CLI。
 
 ## Shell 补全
 

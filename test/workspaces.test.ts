@@ -11,7 +11,7 @@ import {
   type WorkspaceRegistryLike,
 } from '../src/workspaces.js'
 
-function fakeRegistry(items: Record<string, unknown>[]): WorkspaceRegistryLike {
+function fakeRegistry(items: unknown[]): WorkspaceRegistryLike {
   return { list: () => items }
 }
 
@@ -44,6 +44,8 @@ test('listWorkspaces normalises each row and fills projectRoot via detectProject
     ]))
     assert.equal(rows.length, 2)
     const [a, b] = rows
+    assert.ok(a)
+    assert.ok(b)
     assert.equal(a.id, 'ws-1')
     assert.equal(a.title, 'My App')
     assert.equal(a.path, wsPath)

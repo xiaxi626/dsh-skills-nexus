@@ -241,6 +241,9 @@ dsh-skills-nexus link windsurf                      # discover skills under ~/.c
 dsh-skills-nexus link zcode                         # discover skills under ~/.zcode/skills/
 dsh-skills-nexus link openclaw                      # discover skills under ~/.openclaw/skills/
 dsh-skills-nexus link trae --source-dir /path        # override the source root, not skills/
+dsh-skills-nexus link --project --from trae          # link the project-level .trae/skills bundles
+dsh-skills-nexus link --project --from shared        # .agents/skills (project level)
+dsh-skills-nexus list --project --sources qoder,trae # read-only discovery report
 dsh-skills-nexus remove --group trae --yes           # unlink; keep the external directories
 dsh-skills-nexus remove --group qoder --yes          # same for every qoder entry
 dsh-skills-nexus link trae-cn --dry-run             # preview without creating entries
@@ -296,10 +299,29 @@ appears exactly once, as `shared`.
 ### Project-level skill directories per source (reference)
 
 The table below lists the skill folder each of the 19 sources above uses by
-convention under the **project root**, for reference when the project skill
-scope is extended later; `link` does not currently scan these directories. One
-settled path is listed per platform — the platform's other compatibility
-directories are omitted; `<project>` is the project root.
+convention under the **project root**. The project skill scope discovers the
+settled W1 + W2 + W3 map — W1: `qoder`/`qoder-cn` (`<project>/.qoder/skills`),
+`trae`/`trae-cn` (`<project>/.trae/skills`) and `shared`
+(`<project>/.agents/skills`); W2: `codebuddy`, `claude-code`, `copilot`,
+`cursor`, `opencode`, `gemini`, `zcode`, `augment`; W3: `kimi-code`, `pi`,
+`windsurf` — through `list --project --sources` and `link --project --from`.
+The remaining rows (`workbuddy`, `codex`, `openclaw`) stay reference material:
+`workbuddy` awaits a confirmed project path, `codex` shares `.agents/skills`
+with `shared`, and `openclaw` is workspace-level. One settled path is listed
+per platform — the platform's other compatibility directories are omitted;
+`<project>` is the project root.
+
+The same discovery backs the project panel and
+`GET /project/list?sources=<csv|all>` (without the query the old report shape is
+unchanged); `POST /project/link { root, source }` links one source. Unknown IDs
+answer `400 invalid-source`, a missing directory `400 no-source`, and a source
+root that resolves outside the project `400 unsafe-source`; the read-only report
+records the same escape as `sources[].state = "unsafe"` instead of following it.
+CLI, HTTP and panel share one planner, so their plans cannot drift. The
+registered-workspace entry reuses the same discovery through
+`GET /workspace/project?sources=` and links one source through
+`POST /workspace/project/link { workspace, source }`; source directories remain
+read-only and only `.dsh/skills{,-disabled}` is written.
 
 | Platform (source) | Project-level skill folder | User-level skill folder (for comparison) |
 |---|---|---|

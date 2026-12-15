@@ -71,6 +71,71 @@ export interface ProjectFolderSkill extends ProjectSkillInfo {
     /** True when the only link for this resource base is parked as disabled. */
     disabled: boolean;
 }
+/**
+ * One platform whose project-level skills directory nexus discovers.
+ *
+ * The user-level `SOURCE_CONFIGS` in `external.ts` describes vendor home roots;
+ * project-level layouts are a separate, deliberately small mapping because the
+ * directory is relative to the project, not to the user's home. `aliases` let
+ * the regional client names point at the same physical directory without
+ * registering it twice.
+ */
+export interface ProjectSourceConfig {
+    id: string;
+    label: string;
+    aliases: readonly string[];
+    /** POSIX-style path relative to the project root. */
+    relativeDir: string;
+}
+/** Settled project-level platform sources: W1 then W2, in discovery order. */
+export declare const PROJECT_SOURCE_CONFIGS: readonly ProjectSourceConfig[];
+/** Health of a platform source directory itself. */
+export type ProjectSourceState = 'ready' | 'missing' | 'not-a-directory' | 'unsafe' | 'duplicate';
+export interface ProjectSourceInfo {
+    id: string;
+    label: string;
+    aliases: string[];
+    relativeDir: string;
+    dir: string;
+    /** True when the source path exists and is a directory. */
+    present: boolean;
+    state: ProjectSourceState;
+    error?: string;
+    duplicateOf?: string;
+}
+/** What discovery knows about one skill offered by a platform source. */
+export type ProjectSourceSkillState = 'available' | 'linked' | 'disabled' | 'collision' | 'invalid' | 'unsafe' | 'unsupported-flat';
+export interface ProjectSourceSkill {
+    source: string;
+    aliases: string[];
+    /** Derived link name (or a display fallback when no name can be derived). */
+    name: string;
+    /** Absolute resource base; `null` only for a result without a target. */
+    target: string | null;
+    skillFile: string;
+    description: string;
+    valid: boolean;
+    /** False for `invalid`, `unsafe` and `unsupported-flat`. */
+    linkable: boolean;
+    state: ProjectSourceSkillState;
+    error?: string;
+    linked: boolean;
+    disabled: boolean;
+    /** Name of the existing link when `linked`/`disabled`, else `null`. */
+    linkName: string | null;
+    /** Other selected source IDs deriving the same link name. */
+    conflictWith?: string[];
+}
+export interface ProjectSourceLocation {
+    config: ProjectSourceConfig;
+    dir: string;
+    canonicalDir: string;
+}
+export type ProjectSourceErrorCode = 'unknown-source' | 'missing' | 'not-a-directory' | 'unsafe' | 'unsupported-source';
+export interface ProjectSourceResolutionError {
+    error: string;
+    code: ProjectSourceErrorCode;
+}
 /** Result of moving a project link between active and disabled. */
 export type ProjectToggleStatus = 'enabled' | 'disabled' | 'already-enabled' | 'already-disabled' | 'not-found' | 'not-a-link' | 'collision' | 'failed';
 /** The project page's one read-only report. */
@@ -78,6 +143,9 @@ export interface ProjectReport {
     projectRoot: string;
     folderSkills: ProjectFolderSkill[];
     entries: ProjectSkillEntry[];
+    /** Present only when platform-source discovery was requested. */
+    sources?: ProjectSourceInfo[];
+    sourceSkills?: ProjectSourceSkill[];
 }
 /**
  * What `planProjectLink` decided for one discovered skill:
@@ -101,6 +169,9 @@ export interface ProjectLinkPlan {
     root: string;
     source: string;
     results: ProjectLinkResult[];
+    /** Set for a platform-source plan (`link --project --from`). */
+    sourceId?: string;
+    sourceAliases?: string[];
 }
 /**
  * Result of moving a **real** (non-link) entry between the active and
@@ -125,6 +196,8 @@ export interface ProjectLinkSummary {
     failed: number;
 }
 export type ProjectRemoveStatus = 'removed' | 'not-found' | 'not-a-link';
+/** What kind of entry currently occupies a name in the project skills roots. */
+export type ProjectEntryKind = 'link' | 'files';
 /** Absolute path of one entry in the project skills root. */
 export declare function projectSkillPath(root: string, name: string): string;
 /**
@@ -146,7 +219,36 @@ export declare function listProjectSkills(root: string): Promise<ProjectSkillEnt
  */
 export declare function scanProjectFolder(root: string, entries?: ProjectSkillEntry[]): Promise<ProjectFolderSkill[]>;
 /** One read-only report for the project page: folder sources plus installed entries. */
-export declare function projectReport(root: string): Promise<ProjectReport>;
+export declare function projectReport(root: string, options?: {
+    sources?: readonly ProjectSourceConfig[];
+}): Promise<ProjectReport>;
+/**
+ * Every accepted project-source ID, canonical first then aliases, in mapping
+ * order. Kept separate so help text, completions and error messages all list
+ * the same set the resolver accepts.
+ */
+export declare const PROJECT_SOURCE_IDS: readonly string[];
+/**
+ * Validate a `list --sources` selection.
+ *
+ * `all` expands to every mapping and must stand alone; any other value is a
+ * canonical ID or an alias. The result keeps mapping order rather than input
+ * order and removes duplicates, so two aliases of one physical directory never
+ * produce a second discovery item.
+ */
+export declare function resolveProjectSourceSelection(raw: readonly string[]): {
+    configs: ProjectSourceConfig[];
+} | {
+    error: string;
+    valid: string[];
+};
+/**
+ * Resolve one project source for linking. Unlike selection this refuses `all`:
+ * a link operation has one physical source directory. Every failure carries a
+ * machine-readable code so the CLI and HTTP layer can keep their distinct exit
+ * codes and error responses.
+ */
+export declare function resolveProjectSource(projectRoot: string, id: string): Promise<ProjectSourceLocation | ProjectSourceResolutionError>;
 /**
  * Build a link plan without touching the filesystem.
  *
@@ -157,6 +259,20 @@ export declare function projectReport(root: string): Promise<ProjectReport>;
  * the same directory; user content is always `collision`.
  */
 export declare function planProjectLink(root: string, sourceDir: string): Promise<ProjectLinkPlan>;
+/**
+ * Build a link plan for one platform project source.
+ *
+ * Source mode is deliberately stricter than directory mode: an existing link
+ * is only replaceable when its canonical target stays inside this source
+ * directory. A live or dangling link that points anywhere else is a collision,
+ * as is a real entry or a same-named disabled entry — the user's other sources
+ * must never be repointed by linking this one. `planProjectLink`'s directory
+ * mode keeps its historical `replace` behaviour untouched.
+ *
+ * Flat markdown is reported `invalid` rather than linked to the source
+ * directory, because a flat skill has no directory of its own to junction.
+ */
+export declare function planProjectSourceLink(root: string, location: ProjectSourceLocation): Promise<ProjectLinkPlan>;
 /**
  * Execute a plan: create one link per `link`/`replace` result.
  *
@@ -170,6 +286,15 @@ export declare function planProjectLink(root: string, sourceDir: string): Promis
 export declare function applyProjectLink(plan: ProjectLinkPlan, io: OpsIO): Promise<ProjectLinkPlan>;
 /** Count a plan's outcomes (a result that carries an error counts as failed). */
 export declare function summarizeProjectLink(plan: ProjectLinkPlan): ProjectLinkSummary;
+/**
+ * Classify the entry named `name` across the active and disabled project roots.
+ *
+ * The active root wins when both carry the same name, mirroring
+ * `listProjectSkills`. A proven link reports `link`; anything else that exists
+ * at the path is user content (`files`). Absent names and non-direct child names
+ * report `undefined`.
+ */
+export declare function projectEntryKind(root: string, name: string): Promise<ProjectEntryKind | undefined>;
 /**
  * Enable or disable one project link without touching its target.
  *

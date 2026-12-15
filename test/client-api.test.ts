@@ -663,6 +663,30 @@ test('projectList encodes the root into the query string', async () => {
   assert.deepEqual(env.data, { projectRoot: '/p', folderSkills: [], entries })
 })
 
+test('projectList adds a source selection to the query string', async () => {
+  const report = { projectRoot: '/p', folderSkills: [], entries: [] }
+  const { fetchFn, calls } = fakeFetch([
+    ok(report, 'done'),
+    ok(report, 'done'),
+    ok(report, 'done'),
+  ])
+  const api = createApi(fetchFn)
+
+  await api.projectList('/p', 'all')
+  const allUrl = new URL(calls[0]!.input, 'http://nexus.test')
+  assert.equal(allUrl.pathname, '/skills-nexus/project/list')
+  assert.equal(allUrl.searchParams.get('root'), '/p')
+  assert.equal(allUrl.searchParams.get('sources'), 'all')
+
+  await api.projectList('/p', ['qoder', 'trae'])
+  const csvUrl = new URL(calls[1]!.input, 'http://nexus.test')
+  assert.equal(csvUrl.searchParams.get('sources'), 'qoder,trae')
+
+  // An empty selection is the old request, not a blank `sources=` (400).
+  await api.projectList('/p', [])
+  assert.equal(calls[2]!.input, '/skills-nexus/project/list?root=%2Fp')
+})
+
 test('projectLink posts a preview, then a confirmed job', async () => {
   const { fetchFn, calls } = fakeFetch([
     ok({ projectRoot: '/p', source: '/s', results: [{ name: 's', target: '/s', status: 'link' }] }, 'done'),
@@ -681,6 +705,42 @@ test('projectLink posts a preview, then a confirmed job', async () => {
   assert.equal(isProjectLinkPlan(accepted.data), false)
 })
 
+test('projectSourceLink posts the source ID, not a directory', async () => {
+  const { fetchFn, calls } = fakeFetch([
+    ok(
+      {
+        projectRoot: '/p',
+        source: '/p/.qoder/skills',
+        sourceId: 'qoder',
+        sourceAliases: ['qoder-cn'],
+        results: [{ name: 's', target: '/p/.qoder/skills/s', status: 'link' }],
+      },
+      'done',
+    ),
+    { status: 202, body: { data: { jobId: 'job-source' } } },
+  ])
+  const api = createApi(fetchFn)
+
+  const preview = await api.projectSourceLink('/p', 'qoder-cn')
+  assert.equal(calls[0]!.input, '/skills-nexus/project/link')
+  assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), {
+    root: '/p',
+    source: 'qoder-cn',
+    confirm: false,
+  })
+  assert.ok(isProjectLinkPlan(preview.data))
+  assert.equal(preview.data.sourceId, 'qoder')
+  assert.deepEqual(preview.data.sourceAliases, ['qoder-cn'])
+
+  const accepted = await api.projectSourceLink('/p', 'qoder', true)
+  assert.deepEqual(JSON.parse(String(calls[1]!.init?.body)), {
+    root: '/p',
+    source: 'qoder',
+    confirm: true,
+  })
+  assert.deepEqual(accepted.data, { jobId: 'job-source' })
+})
+
 test('projectRemove posts the name and the confirm flag', async () => {
   const { fetchFn, calls } = fakeFetch([ok({ projectRoot: '/p', name: 's', status: 'removed' }, 'pending')])
   const api = createApi(fetchFn)
@@ -693,5 +753,151 @@ test('projectRemove posts the name and the confirm flag', async () => {
     confirm: true,
   })
   assert.equal(env.hotReload, 'pending')
+})
+
+/* ------------------------------------------------------------------ */
+/* Workspace project methods                                           */
+/* ------------------------------------------------------------------ */
+
+test('workspaceProject encodes the workspace and optional source selection', async () => {
+  const report = {
+    workspace: '/ws',
+    projectRoot: '/p',
+    folderSkills: [],
+    entries: [],
+  }
+  const { fetchFn, calls } = fakeFetch([
+    ok(report, 'done'),
+    ok(report, 'done'),
+    ok(report, 'done'),
+    ok(report, 'done'),
+  ])
+  const api = createApi(fetchFn)
+
+  const env = await api.workspaceProject('/a b/c?d')
+  assert.equal(
+    calls[0]!.input,
+    '/skills-nexus/workspace/project?workspace=%2Fa%20b%2Fc%3Fd',
+  )
+  assert.equal(calls[0]!.init, undefined)
+  assert.equal(env.data.workspace, '/ws')
+  assert.equal(env.hotReload, 'done')
+
+  await api.workspaceProject('/ws', 'all')
+  const allUrl = new URL(calls[1]!.input, 'http://nexus.test')
+  assert.equal(allUrl.pathname, '/skills-nexus/workspace/project')
+  assert.equal(allUrl.searchParams.get('workspace'), '/ws')
+  assert.equal(allUrl.searchParams.get('sources'), 'all')
+
+  await api.workspaceProject('/ws', ['qoder', 'trae'])
+  const csvUrl = new URL(calls[2]!.input, 'http://nexus.test')
+  assert.equal(csvUrl.searchParams.get('sources'), 'qoder,trae')
+
+  await api.workspaceProject('/ws', [])
+  assert.equal(calls[3]!.input, '/skills-nexus/workspace/project?workspace=%2Fws')
+})
+
+test('workspaceProjectSourceLink posts workspace, source and confirm', async () => {
+  const { fetchFn, calls } = fakeFetch([
+    ok(
+      {
+        projectRoot: '/p',
+        source: '/p/.qoder/skills',
+        sourceId: 'qoder',
+        sourceAliases: ['qoder-cn'],
+        results: [{ name: 's', target: '/p/.qoder/skills/s', status: 'link' }],
+      },
+      'done',
+    ),
+    { status: 202, body: { data: { jobId: 'job-ws-source' } } },
+  ])
+  const api = createApi(fetchFn)
+
+  const preview = await api.workspaceProjectSourceLink('/ws', 'qoder-cn')
+  assert.equal(calls[0]!.input, '/skills-nexus/workspace/project/link')
+  assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), {
+    workspace: '/ws',
+    source: 'qoder-cn',
+    confirm: false,
+  })
+  assert.ok(isProjectLinkPlan(preview.data))
+  assert.equal(preview.data.sourceId, 'qoder')
+
+  const accepted = await api.workspaceProjectSourceLink('/ws', 'qoder', true)
+  assert.deepEqual(JSON.parse(String(calls[1]!.init?.body)), {
+    workspace: '/ws',
+    source: 'qoder',
+    confirm: true,
+  })
+  assert.deepEqual(accepted.data, { jobId: 'job-ws-source' })
+})
+
+test('workspaceProjectToggle posts workspace, name and enabled', async () => {
+  const { fetchFn, calls } = fakeFetch([
+    ok(
+      {
+        workspace: '/ws',
+        name: 's',
+        enabled: false,
+        kind: 'link',
+        status: 'disabled',
+      },
+      'pending',
+    ),
+  ])
+  const api = createApi(fetchFn)
+
+  const env = await api.workspaceProjectToggle('/ws', 's', false)
+  assert.equal(calls[0]!.input, '/skills-nexus/workspace/project/toggle')
+  assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), {
+    workspace: '/ws',
+    name: 's',
+    enabled: false,
+  })
+  assert.equal(env.data.kind, 'link')
+  assert.equal(env.hotReload, 'pending')
+})
+
+test('workspaceProjectRemove posts workspace, name and confirm', async () => {
+  const { fetchFn, calls } = fakeFetch([
+    ok({ workspace: '/ws', name: 's', status: 'removed' }, 'pending'),
+    ok({ workspace: '/ws', name: 's', status: 'removed' }, 'pending'),
+  ])
+  const api = createApi(fetchFn)
+
+  const env = await api.workspaceProjectRemove('/ws', 's', true)
+  assert.equal(calls[0]!.input, '/skills-nexus/workspace/project/remove')
+  assert.deepEqual(JSON.parse(String(calls[0]!.init?.body)), {
+    workspace: '/ws',
+    name: 's',
+    confirm: true,
+  })
+  assert.equal(env.hotReload, 'pending')
+
+  await api.workspaceProjectRemove('/ws', 's')
+  assert.deepEqual(JSON.parse(String(calls[1]!.init?.body)), {
+    workspace: '/ws',
+    name: 's',
+    confirm: false,
+  })
+})
+
+test('legacy workspaceSkills and workspaceToggle requests are unchanged', async () => {
+  const { fetchFn, calls } = fakeFetch([
+    ok({ workspace: '/ws', entries: [] }, 'done'),
+    ok({ workspace: '/ws', name: 's', enabled: true, status: 'enabled' }, 'pending'),
+  ])
+  const api = createApi(fetchFn)
+
+  await api.workspaceSkills('/a b')
+  assert.equal(calls[0]!.input, '/skills-nexus/workspace/skills?workspace=%2Fa%20b')
+
+  await api.workspaceToggle('/ws', 's', true)
+  assert.equal(calls[1]!.input, '/skills-nexus/workspace/toggle')
+  assert.deepEqual(JSON.parse(String(calls[1]!.init?.body)), {
+    workspace: '/ws',
+    name: 's',
+    enabled: true,
+  })
 })
 

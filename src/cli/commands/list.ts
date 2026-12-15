@@ -3,14 +3,19 @@ import { REPOS_DIR, OFFICIAL_SKILLS_DIR, projectSkillsDir } from '../../paths.js
 import { entrySkillDir } from '../../external.js'
 import { stat } from 'node:fs/promises'
 import { scanEntryLinks } from '../../link.js'
-import { projectReport } from '../../project.js'
-import type { ProjectSkillEntry } from '../../project.js'
+import { projectReport, resolveProjectSourceSelection } from '../../project.js'
+import type {
+  ProjectSkillEntry,
+  ProjectSourceConfig,
+  ProjectSourceInfo,
+  ProjectSourceSkill,
+} from '../../project.js'
 import { cliIO } from '../../ops-io.js'
 import type { OpsIO } from '../../ops-io.js'
 import { parseListArgs } from '../args.js'
 import type { ListOptions } from '../args.js'
 import { emitJson, fatalJsonError } from '../json-io.js'
-import type { ListJsonEntry, ListJsonReport } from '../json-types.js'
+import type { ListJsonEntry, ListJsonReport, ProjectListJsonReport } from '../json-types.js'
 import { matchesQuery } from '../../filter.js'
 import { resolveProjectScope } from '../project-scope.js'
 import { detectProjectRoot } from '../../project-root.js'
@@ -154,6 +159,16 @@ export async function list(argv: string[], io: OpsIO = cliIO): Promise<number> {
  * link whose target has disappeared.
  */
 async function listProject(io: OpsIO, opts: ListOptions): Promise<number> {
+  let sourceConfigs: ProjectSourceConfig[] | undefined
+  if (opts.sources !== undefined) {
+    const selection = resolveProjectSourceSelection(opts.sources)
+    if ('error' in selection) {
+      io.error(`error: ${selection.error}`)
+      return 2
+    }
+    sourceConfigs = selection.configs
+  }
+
   const scope = await resolveProjectScope(opts.projectRoot)
   if ('error' in scope) {
     io.error(`error: ${scope.error}`)
@@ -161,7 +176,10 @@ async function listProject(io: OpsIO, opts: ListOptions): Promise<number> {
   }
 
   const query = opts.filter?.toLowerCase()
-  const report = await projectReport(scope.root)
+  const report = await projectReport(
+    scope.root,
+    sourceConfigs === undefined ? undefined : { sources: sourceConfigs },
+  )
   const root = projectSkillsDir(scope.root)
   const match = (name: string, description: string, target: string | null): boolean =>
     query === undefined ||
@@ -174,15 +192,23 @@ async function listProject(io: OpsIO, opts: ListOptions): Promise<number> {
   const entries = report.entries.filter((entry) =>
     match(entry.skill?.name ?? entry.name, entry.skill?.description ?? '', entry.target),
   )
+  const sourceSkills = (report.sourceSkills ?? []).filter((skill) =>
+    match(skill.name, skill.description, skill.target),
+  )
   const displayName = (entry: ProjectSkillEntry): string => entry.skill?.name ?? entry.name
 
   if (opts.json) {
-    emitJson(io, {
+    const jsonReport: ProjectListJsonReport = {
       version: 1,
       projectRoot: report.projectRoot,
       folderSkills,
       entries,
-    })
+    }
+    if (opts.sources !== undefined) {
+      jsonReport.sources = report.sources ?? []
+      jsonReport.sourceSkills = sourceSkills
+    }
+    emitJson(io, jsonReport)
     return 0
   }
 
@@ -194,7 +220,9 @@ async function listProject(io: OpsIO, opts: ListOptions): Promise<number> {
     return 0
   }
 
-  if (folderSkills.length === 0 && entries.length === 0) {
+  const hasSources = opts.sources !== undefined
+
+  if (!hasSources && folderSkills.length === 0 && entries.length === 0) {
     io.emit(`No skills found in ${report.projectRoot} or ${root}.\n`)
     return 0
   }
@@ -217,43 +245,121 @@ async function listProject(io: OpsIO, opts: ListOptions): Promise<number> {
   }
 
   if (entries.length === 0) {
-    io.emit(`No project skills in ${root}.\n`)
-    return 0
-  }
-
-  const stateOf = (entry: ProjectSkillEntry): string =>
-    entry.kind === 'link'
-      ? !entry.enabled
-        ? 'disabled'
-        : entry.dangling
-          ? 'dangling'
-          : 'link'
-      : entry.skill?.valid === false
-        ? 'invalid'
-        : 'files'
-  const kindW = Math.max(4, ...entries.map((entry) => stateOf(entry).length))
-  const nameW = Math.max(4, ...entries.map((entry) => displayName(entry).length))
-  const entryW = Math.max(5, ...entries.map((entry) => entry.name.length))
-  io.emit(`Project skills root (${root}):\n`)
-  io.emit(
-    `${'KIND'.padEnd(kindW)}  ${'NAME'.padEnd(nameW)}  ${'ENTRY'.padEnd(entryW)}  ${'TARGET'.padEnd(20)}  DESCRIPTION\n`,
-  )
-  for (const entry of entries) {
-    const state = stateOf(entry)
-    const target = entry.target ?? '—'
-    const description =
-      entry.skill?.description.replace(/\s+/g, ' ').trim() ||
-      entry.skill?.error ||
-      '—'
-    const marker = entry.dangling ? '  (dangling)' : ''
+    if (!hasSources) {
+      io.emit(`No project skills in ${root}.\n`)
+      return 0
+    }
+  } else {
+    const stateOf = (entry: ProjectSkillEntry): string =>
+      entry.kind === 'link'
+        ? !entry.enabled
+          ? 'disabled'
+          : entry.dangling
+            ? 'dangling'
+            : 'link'
+        : entry.skill?.valid === false
+          ? 'invalid'
+          : 'files'
+    const kindW = Math.max(4, ...entries.map((entry) => stateOf(entry).length))
+    const nameW = Math.max(4, ...entries.map((entry) => displayName(entry).length))
+    const entryW = Math.max(5, ...entries.map((entry) => entry.name.length))
+    io.emit(`Project skills root (${root}):\n`)
     io.emit(
-      `${state.padEnd(kindW)}  ${displayName(entry).padEnd(nameW)}  ${entry.name.padEnd(entryW)}  ${target.padEnd(20)}  ${description}${marker}\n`,
+      `${'KIND'.padEnd(kindW)}  ${'NAME'.padEnd(nameW)}  ${'ENTRY'.padEnd(entryW)}  ${'TARGET'.padEnd(20)}  DESCRIPTION\n`,
+    )
+    for (const entry of entries) {
+      const state = stateOf(entry)
+      const target = entry.target ?? '—'
+      const description =
+        entry.skill?.description.replace(/\s+/g, ' ').trim() ||
+        entry.skill?.error ||
+        '—'
+      const marker = entry.dangling ? '  (dangling)' : ''
+      io.emit(
+        `${state.padEnd(kindW)}  ${displayName(entry).padEnd(nameW)}  ${entry.name.padEnd(entryW)}  ${target.padEnd(20)}  ${description}${marker}\n`,
+      )
+    }
+    io.emit(
+      `\n${entries.length} project entr${entries.length === 1 ? 'y' : 'ies'} · ${root}\n`,
     )
   }
-  io.emit(
-    `\n${entries.length} project entr${entries.length === 1 ? 'y' : 'ies'} · ${root}\n`,
-  )
+
+  if (hasSources) {
+    emitProjectSources(io, report.sources ?? [], sourceSkills, query)
+  }
   return 0
+}
+
+/** Human text for one platform source directory's state. */
+function sourceHeader(source: ProjectSourceInfo): string {
+  switch (source.state) {
+    case 'ready':
+      return `${source.label} (${source.dir}):`
+    case 'missing':
+      return `${source.label}: not found`
+    case 'not-a-directory':
+      return `${source.label}: not a directory — ${source.error ?? source.dir}`
+    case 'duplicate':
+      return `${source.label}: duplicate of ${source.duplicateOf ?? 'another source'} (${source.dir})`
+    case 'unsafe':
+      return `${source.label}: unsafe — ${source.error ?? 'source directory is unsafe'}`
+  }
+}
+
+/** Human text for one source skill's state. */
+function sourceSkillState(skill: ProjectSourceSkill): string {
+  switch (skill.state) {
+    case 'available':
+      return skill.valid ? 'linkable' : 'linkable (frontmatter invalid)'
+    case 'linked':
+      return `linked as ${skill.linkName ?? '?'}`
+    case 'disabled':
+      return 'disabled'
+    case 'collision':
+      return skill.error === undefined ? 'collision' : `collision: ${skill.error}`
+    case 'invalid':
+      return 'invalid'
+    case 'unsafe':
+      return 'unsafe'
+    case 'unsupported-flat':
+      return 'flat .md (not linkable)'
+  }
+}
+
+/**
+ * Append the platform-source groups after the folder and `.dsh` sections.
+ * Sources that cannot be read still get one header line with the reason;
+ * ready groups list their (optionally filtered) skills, or say so when the
+ * filter emptied the group.
+ */
+function emitProjectSources(
+  io: OpsIO,
+  sources: ProjectSourceInfo[],
+  skills: ProjectSourceSkill[],
+  query: string | undefined,
+): void {
+  io.emit('\nPlatform sources:\n')
+  for (const source of sources) {
+    io.emit(`${sourceHeader(source)}\n`)
+    if (source.state !== 'ready') continue
+    const group = skills.filter((skill) => skill.source === source.id)
+    if (group.length === 0) {
+      io.emit(`  ${query === undefined ? 'no platform source skills' : 'no matching source skills'}\n`)
+      continue
+    }
+    const nameW = Math.max(4, ...group.map((skill) => skill.name.length))
+    const stateW = Math.max(5, ...group.map((skill) => sourceSkillState(skill).length))
+    for (const skill of group) {
+      const state = sourceSkillState(skill)
+      const detail =
+        skill.description.replace(/\s+/g, ' ').trim() ||
+        skill.error ||
+        skill.target ||
+        '—'
+      io.emit(`  ${skill.name.padEnd(nameW)}  ${state.padEnd(stateW)}  ${detail}\n`)
+    }
+  }
+  if (skills.length === 0) io.emit('No platform source skills found.\n')
 }
 
 /** One row of the scope-joined `list --all` table. */

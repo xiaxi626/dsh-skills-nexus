@@ -101,6 +101,9 @@ import type {
   ProjectFolderSkill,
   ProjectFileEntry,
   ProjectSkillEntry,
+  ProjectSourceInfo,
+  ProjectSourceSkill,
+  WorkspaceProjectReport,
   WorkspaceRow,
 } from './api.js'
 import css from './panel.module.css'
@@ -350,6 +353,8 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
   const [projectRoot, setProjectRoot] = useState('')
   const [folderSkills, setFolderSkills] = useState<ProjectFolderSkill[]>([])
   const [projectEntries, setProjectEntries] = useState<ProjectSkillEntry[]>([])
+  const [projectSources, setProjectSources] = useState<ProjectSourceInfo[]>([])
+  const [sourceSkills, setSourceSkills] = useState<ProjectSourceSkill[]>([])
   const [projectError, setProjectError] = useState<string | null>(null)
   const [projectBusy, setProjectBusy] = useState(false)
   const [projectLinkBusy, setProjectLinkBusy] = useState(false)
@@ -360,14 +365,21 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
   const [workspaceAvailable, setWorkspaceAvailable] = useState<boolean | null>(null)
   const [workspaces, setWorkspaces] = useState<WorkspaceRow[]>([])
   const [workspacePath, setWorkspacePath] = useState('')
+  const [workspaceDetailsOpen, setWorkspaceDetailsOpen] = useState(false)
+  const [workspaceReport, setWorkspaceReport] = useState<WorkspaceProjectReport | null>(null)
   const [workspaceEntries, setWorkspaceEntries] = useState<ProjectFileEntry[]>([])
   const [workspaceBusy, setWorkspaceBusy] = useState(false)
   /** The workspace whose row is loading, so only that button shows the spinner. */
   const [workspaceLoadingPath, setWorkspaceLoadingPath] = useState<string | null>(null)
   const [workspaceError, setWorkspaceError] = useState<string | null>(null)
+  const [workspaceProjectError, setWorkspaceProjectError] = useState<string | null>(null)
   /** The project link awaiting a removal decision. */
   const [pendingProjectRemoval, setPendingProjectRemoval] = useState<ProjectSkillEntry | null>(null)
   const [projectRemovalAcknowledged, setProjectRemovalAcknowledged] = useState(false)
+  /** The workspace project link awaiting a removal decision. */
+  const [pendingWorkspaceRemoval, setPendingWorkspaceRemoval] =
+    useState<ProjectSkillEntry | null>(null)
+  const [workspaceRemovalAcknowledged, setWorkspaceRemovalAcknowledged] = useState(false)
   /**
    * Set when the project tab's automatic registry probe has fired. The
    * `workspaceAvailable` state alone only covers a settled answer: leaving and
@@ -702,20 +714,31 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
     if (root.length === 0) {
       setFolderSkills([])
       setProjectEntries([])
+      setProjectSources([])
+      setSourceSkills([])
       setProjectError(null)
       return
     }
     setProjectBusy(true)
     try {
-      const env = await api.projectList(root)
+      const env = await api.projectList(root, 'all')
       if (!alive.current) return
       // Defensive against a host still serving the pre-viewer report while the
       // client bundle has already hot-reloaded.
       setFolderSkills(env.data.folderSkills ?? [])
       setProjectEntries(env.data.entries)
+      // The same `?? []` covers a host whose bundle predates source discovery,
+      // which hides the whole source section instead of reporting an error.
+      setProjectSources(env.data.sources ?? [])
+      setSourceSkills(env.data.sourceSkills ?? [])
       setProjectError(null)
     } catch (err) {
-      if (alive.current) setProjectError(errorText(err))
+      if (alive.current) {
+        // Never leave a previous project's sources on screen after a failure.
+        setProjectSources([])
+        setSourceSkills([])
+        setProjectError(errorText(err))
+      }
     } finally {
       if (alive.current) setProjectBusy(false)
     }
@@ -755,21 +778,47 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
     void loadWorkspaces()
   }, [scope, workspaceAvailable, loadWorkspaces])
 
-  /** Refresh real-file entries for the **chosen registered workspace path**. */
+  /**
+   * Load the full project report for the **chosen registered workspace path**.
+   * A host predating `/workspace/project` answers 404: fall back to the legacy
+   * real-directories-only route and hide the platform-source section.
+   */
   const refreshWorkspace = useCallback(async (path: string): Promise<void> => {
     setWorkspaceBusy(true)
     setWorkspaceLoadingPath(path)
+    setWorkspaceProjectError(null)
     try {
-      const env = await api.workspaceSkills(path)
+      const env = await api.workspaceProject(path, 'all')
       if (!alive.current) return
       setWorkspacePath(path)
-      setWorkspaceEntries(env.data.entries)
-      setWorkspaceError(null)
+      setWorkspaceDetailsOpen(true)
+      setWorkspaceReport(env.data)
+      setWorkspaceEntries([])
+      setWorkspaceProjectError(null)
     } catch (err) {
-      if (alive.current) {
-        setWorkspaceError(errorText(err))
-        setWorkspaceEntries([])
+      if (!alive.current) return
+      if (err instanceof ApiError && err.status === 404) {
+        try {
+          const legacy = await api.workspaceSkills(path)
+          if (!alive.current) return
+          setWorkspacePath(path)
+          setWorkspaceDetailsOpen(true)
+          setWorkspaceReport(null)
+          setWorkspaceEntries(legacy.data.entries)
+          setWorkspaceProjectError(null)
+          return
+        } catch (legacyErr) {
+          if (alive.current) {
+            setWorkspaceReport(null)
+            setWorkspaceEntries([])
+            setWorkspaceProjectError(errorText(legacyErr))
+          }
+          return
+        }
       }
+      setWorkspaceReport(null)
+      setWorkspaceEntries([])
+      setWorkspaceProjectError(errorText(err))
     } finally {
       if (alive.current) {
         setWorkspaceBusy(false)
@@ -778,14 +827,14 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
     }
   }, [api])
 
-  /** Toggle one real entry via the host-authorised workspace route. */
+  /** Toggle one real entry via the legacy workspace route (404 fallback only). */
   const toggleWorkspaceFile = useCallback(async (entry: ProjectFileEntry): Promise<void> => {
     setWorkspaceBusy(true)
     try {
       await api.workspaceToggle(workspacePath, entry.name, !entry.enabled)
       await refreshWorkspace(workspacePath)
     } catch (err) {
-      if (alive.current) setWorkspaceError(errorText(err))
+      if (alive.current) setWorkspaceProjectError(errorText(err))
     } finally {
       if (alive.current) setWorkspaceBusy(false)
     }
@@ -839,6 +888,29 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
     })
   }
 
+  /**
+   * Link one platform source's skills. The source ID (not the row's directory)
+   * goes to the server, which re-resolves it under the same project root; a
+   * confirm links every linkable skill the source offers, exactly like
+   * `link --project --from`.
+   */
+  const onLinkProjectSource = (skill: ProjectSourceSkill): void => {
+    const root = projectRoot.trim()
+    if (root.length === 0 || projectLinkBusy) return
+    if (!skill.linkable || skill.state !== 'available') return
+    void run(`project source ${skill.source}`, async () => {
+      setProjectLinkBusy(true)
+      try {
+        const env = await api.projectSourceLink(root, skill.source, true)
+        if ('jobId' in env.data) {
+          await trackProjectLink(`project source ${skill.source}`, env.data)
+        }
+      } finally {
+        setProjectLinkBusy(false)
+      }
+    })
+  }
+
   /** Enable/disable one project link by moving it out of the scanned root. */
   const onToggleProject = (entry: ProjectSkillEntry): void => {
     const root = projectRoot.trim()
@@ -878,6 +950,113 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
         await refreshProject()
       } finally {
         setProjectBusy(false)
+      }
+    })
+  }
+
+  /** Poll a workspace source-link job, then reload that workspace's report. */
+  const trackWorkspaceLink = useCallback(
+    async (label: string, accepted: { jobId: string }): Promise<void> => {
+      let failure: string | null = null
+      try {
+        const settled = await pollJob(api, accepted.jobId, {
+          intervalMs: 500,
+          onTick: (job) => patchJob(job.id, job),
+        })
+        if (!alive.current) return
+        if (settled.status === 'error') {
+          failure = `${label}: ${settled.error ?? 'operation failed'}`
+        } else if (settled.status === 'cancelled') {
+          failure = `${label}: operation cancelled`
+        } else {
+          const summary = settled.output.find((line) => line.startsWith('Linked'))
+          setNotice(summary?.trim() ?? `${label}: links created`)
+        }
+        await refreshWorkspace(workspacePath)
+        if (failure !== null && alive.current) setWorkspaceProjectError(failure)
+      } catch (err) {
+        if (err instanceof PollTimeoutError) {
+          patchJob(err.job.id, err.job, true)
+          return
+        }
+        if (alive.current) setWorkspaceProjectError(errorText(err))
+      }
+    },
+    [api, patchJob, refreshWorkspace, workspacePath],
+  )
+
+  /** Link one platform source inside the selected registered workspace. */
+  const onLinkWorkspaceSource = (skill: ProjectSourceSkill): void => {
+    const path = workspacePath
+    if (path.length === 0 || workspaceBusy) return
+    if (!skill.linkable || skill.state !== 'available') return
+    void run(`workspace source ${skill.source}`, async () => {
+      setWorkspaceBusy(true)
+      setWorkspaceProjectError(null)
+      try {
+        const env = await api.workspaceProjectSourceLink(path, skill.source, true)
+        if ('jobId' in env.data) {
+          await trackWorkspaceLink(`project source ${skill.source}`, env.data)
+        }
+      } catch (err) {
+        if (alive.current) setWorkspaceProjectError(errorText(err))
+      } finally {
+        if (alive.current) setWorkspaceBusy(false)
+      }
+    })
+  }
+
+  /** Toggle a link or real entry inside the selected registered workspace. */
+  const onToggleWorkspaceEntry = (entry: ProjectSkillEntry): void => {
+    const path = workspacePath
+    if (path.length === 0 || workspaceBusy) return
+    const next = !entry.enabled
+    void run(entry.name, async () => {
+      setWorkspaceBusy(true)
+      setWorkspaceProjectError(null)
+      try {
+        const env = await api.workspaceProjectToggle(path, entry.name, next)
+        if (!alive.current) return
+        setNotice(
+          env.data.kind === 'link'
+            ? `project link "${entry.name}" ${next ? 'enabled' : 'disabled'} — target untouched`
+            : `project entry "${entry.name}" ${next ? 'enabled' : 'disabled'}`,
+        )
+        await refreshWorkspace(path)
+      } catch (err) {
+        if (alive.current) setWorkspaceProjectError(errorText(err))
+      } finally {
+        if (alive.current) setWorkspaceBusy(false)
+      }
+    })
+  }
+
+  /** Open the workspace project-link removal overlay (links only). */
+  const onRemoveWorkspaceEntry = (entry: ProjectSkillEntry): void => {
+    setPendingWorkspaceRemoval(entry)
+    setWorkspaceRemovalAcknowledged(false)
+  }
+
+  /** The overlay's confirm: the server still requires `confirm: true`. */
+  const onConfirmWorkspaceRemoval = (): void => {
+    const entry = pendingWorkspaceRemoval
+    if (entry === null) return
+    setPendingWorkspaceRemoval(null)
+    setWorkspaceRemovalAcknowledged(false)
+    const path = workspacePath
+    if (path.length === 0) return
+    void run(entry.name, async () => {
+      setWorkspaceBusy(true)
+      setWorkspaceProjectError(null)
+      try {
+        await api.workspaceProjectRemove(path, entry.name, true)
+        if (!alive.current) return
+        setNotice(`project link "${entry.name}" removed — its target directory is untouched`)
+        await refreshWorkspace(path)
+      } catch (err) {
+        if (alive.current) setWorkspaceProjectError(errorText(err))
+      } finally {
+        if (alive.current) setWorkspaceBusy(false)
       }
     })
   }
@@ -1512,9 +1691,12 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
         className={css.tabPanel}
       >
         <p className={css.lede}>
-          Skills in a project folder and the links under its{' '}
-          <code>.dsh/skills</code>. Read-only unless you link or remove a link:
-          nexus never edits a skill file and never deletes user content.
+          Folder skills, entries under <code>.dsh/skills</code> and{' '}
+          <code>.dsh/skills-disabled</code>, and read-only platform project
+          sources. Link, toggle and remove manage entries only inside{' '}
+          <code>.dsh</code>; remove deletes only a project link, never its
+          target, and nexus never edits a skill file, writes into a platform
+          source, or deletes user content.
         </p>
 
         {/* ============ Host-registered workspace block (独立 state) ============ */}
@@ -1542,7 +1724,7 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                 <p className={css.hint}>
                   {workspaces.length === 0
                     ? 'no registered workspaces on this host'
-                    : `${workspaces.length} registered workspace${workspaces.length === 1 ? '' : 's'} — load one at a time to scan its real .dsh entries`}
+                    : `${workspaces.length} registered workspace${workspaces.length === 1 ? '' : 's'} — load one at a time to scan its .dsh entries and platform sources`}
                 </p>
                 <Button
                   type="button"
@@ -1550,11 +1732,14 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                   onClick={() => void loadWorkspaces()}
                   disabled={workspaceBusy}
                 >
-                  {workspaceBusy ? '…' : 'refresh list'}
+                  {workspaceBusy ? '…' : 'refresh'}
                 </Button>
               </div>
               {workspaceError !== null && (
                 <p className={css.error}>{workspaceError}</p>
+              )}
+              {workspaceProjectError !== null && (
+                <p className={css.error}>{workspaceProjectError}</p>
               )}
               {workspaces.length === 0 ? (
                 <p className={css.empty}>no registered workspaces on this host.</p>
@@ -1579,27 +1764,45 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                           {workspaceLoadingPath === w.path ? '…' : 'load'}
                         </Button>
                       </div>
-                      {workspacePath === w.path &&
-                        (workspaceEntries.length === 0 ? (
-                          <p className={css.empty}>
-                            no real directories under the project skills root.
-                          </p>
-                        ) : (
-                          <ul className={css.entries}>
-                            {workspaceEntries.map((entry) => (
-                              <li
-                                key={`${entry.name}:${entry.enabled}`}
-                                className={css.entryRow}
-                              >
-                                <WorkspaceSkillRow
-                                  entry={entry}
-                                  busy={workspaceBusy}
-                                  onToggle={toggleWorkspaceFile}
-                                />
-                              </li>
-                            ))}
-                          </ul>
-                        ))}
+                      {workspacePath === w.path && (
+                        <details
+                          className={css.workspaceDetails}
+                          open={workspaceDetailsOpen}
+                          onToggle={(e: ChangeEvent<HTMLDetailsElement>) =>
+                            setWorkspaceDetailsOpen(e.currentTarget.open)
+                          }
+                        >
+                          <summary>workspace details</summary>
+                          {workspaceReport !== null ? (
+                            <WorkspaceProjectView
+                              report={workspaceReport}
+                              busy={workspaceBusy}
+                              onLinkSource={onLinkWorkspaceSource}
+                              onToggleEntry={onToggleWorkspaceEntry}
+                              onRemoveEntry={onRemoveWorkspaceEntry}
+                            />
+                          ) : workspaceEntries.length > 0 ? (
+                            <ul className={css.entries}>
+                              {workspaceEntries.map((entry) => (
+                                <li
+                                  key={`${entry.name}:${entry.enabled}`}
+                                  className={css.entryRow}
+                                >
+                                  <WorkspaceSkillRow
+                                    entry={entry}
+                                    busy={workspaceBusy}
+                                    onToggle={toggleWorkspaceFile}
+                                  />
+                                </li>
+                              ))}
+                            </ul>
+                          ) : workspaceProjectError === null ? (
+                            <p className={css.empty}>
+                              no real directories under the project skills root.
+                            </p>
+                          ) : null}
+                        </details>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -1624,6 +1827,8 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                 setProjectRoot(e.target.value)
                 setFolderSkills([])
                 setProjectEntries([])
+                setProjectSources([])
+                setSourceSkills([])
                 setProjectError(null)
               }}
             />
@@ -1665,6 +1870,61 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
                 </ul>
               )}
             </section>
+
+            {projectSources.length > 0 && (
+              <section>
+                <h4 className={css.groupTitle}>platform sources</h4>
+                <p className={css.hint}>
+                  read-only discovery of platform project folders — linking never
+                  writes inside the source, and a row&apos;s link applies to the
+                  whole source
+                </p>
+                {projectSources.map((source) => {
+                  const skills =
+                    source.state === 'ready'
+                      ? sourceSkills.filter((skill) => skill.source === source.id)
+                      : []
+                  return (
+                    <div key={source.id}>
+                      <div className={css.entryHead}>
+                        <span className={css.entryName}>{source.label}</span>
+                        <Tag tone={source.state === 'ready' ? 'quiet' : 'warning'}>
+                          {source.state}
+                        </Tag>
+                        <span className={css.entryMeta}>
+                          <code>{source.relativeDir}</code> · {source.dir}
+                        </span>
+                      </div>
+                      {source.state !== 'ready' ? (
+                        <p className={css.hint}>
+                          {source.error ??
+                            (source.duplicateOf === undefined
+                              ? 'source not discovered'
+                              : `same directory as ${source.duplicateOf}`)}
+                        </p>
+                      ) : skills.length === 0 ? (
+                        <p className={css.empty}>no skills under this source.</p>
+                      ) : (
+                        <ul className={css.entries}>
+                          {skills.map((skill) => (
+                            <li
+                              key={`${skill.source}:${skill.name}:${skill.skillFile}`}
+                              className={css.entryRow}
+                            >
+                              <ProjectSourceSkillRow
+                                skill={skill}
+                                busy={projectLinkBusy}
+                                onLink={onLinkProjectSource}
+                              />
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )
+                })}
+              </section>
+            )}
 
             <section>
               <h4 className={css.groupTitle}>project skills root</h4>
@@ -1771,6 +2031,28 @@ export function NexusPanel({ api: apiProp }: { api?: NexusApi }): ReactElement {
         }}
         onConfirm={onConfirmProjectRemoval}
       />
+
+      <RiskConfirmation
+        open={pendingWorkspaceRemoval !== null}
+        title="remove project link"
+        description={
+          pendingWorkspaceRemoval === null
+            ? ''
+            : `Remove "${pendingWorkspaceRemoval.name}" from ${workspacePath || 'the workspace'}? ` +
+              'Only the link is deleted; the directory it points at stays untouched.'
+        }
+        acknowledgeLabel="I understand this removes only the link"
+        cancelLabel="cancel"
+        closeLabel="close"
+        confirmLabel="remove link"
+        acknowledged={workspaceRemovalAcknowledged}
+        onAcknowledgedChange={setWorkspaceRemovalAcknowledged}
+        onCancel={() => {
+          setPendingWorkspaceRemoval(null)
+          setWorkspaceRemovalAcknowledged(false)
+        }}
+        onConfirm={onConfirmWorkspaceRemoval}
+      />
     </div>
   )
 }
@@ -1814,6 +2096,190 @@ export function WorkspaceSkillRow({
         disabled={busy}
       />
     </div>
+  )
+}
+
+interface WorkspaceSourceGroupProps {
+  source: ProjectSourceInfo
+  skills: ProjectSourceSkill[]
+  busy: boolean
+  onLink: (skill: ProjectSourceSkill) => void
+}
+
+/**
+ * One platform-source group inside the registered-workspace report. Pure
+ * props → markup, exported for the static render test.
+ */
+export function WorkspaceSourceGroup({
+  source,
+  skills,
+  busy,
+  onLink,
+}: WorkspaceSourceGroupProps): ReactElement {
+  return (
+    <div>
+      <div className={css.entryHead}>
+        <span className={css.entryName}>{source.label}</span>
+        <Tag tone={source.state === 'ready' ? 'quiet' : 'warning'}>{source.state}</Tag>
+        <span className={css.entryMeta}>
+          <code>{source.relativeDir}</code> · {source.dir}
+        </span>
+      </div>
+      {source.state !== 'ready' ? (
+        <p className={css.hint}>
+          {source.error ??
+            (source.duplicateOf === undefined
+              ? 'source not discovered'
+              : `same directory as ${source.duplicateOf}`)}
+        </p>
+      ) : skills.length === 0 ? (
+        <p className={css.empty}>no skills under this source.</p>
+      ) : (
+        <ul className={css.entries}>
+          {skills.map((skill) => (
+            <li
+              key={`${skill.source}:${skill.name}:${skill.skillFile}`}
+              className={css.entryRow}
+            >
+              <ProjectSourceSkillRow skill={skill} busy={busy} onLink={onLink} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
+interface ProjectEntryRowProps {
+  entry: ProjectSkillEntry
+  busy: boolean
+  onToggle: (entry: ProjectSkillEntry) => void
+  onRemove?: (entry: ProjectSkillEntry) => void
+}
+
+/**
+ * One entry in the workspace project-skills-root view: both links and real
+ * entries get a Switch, while only links get a remove action. Exported for the
+ * static render test.
+ */
+export function ProjectEntryRow({
+  entry,
+  busy,
+  onToggle,
+  onRemove,
+}: ProjectEntryRowProps): ReactElement {
+  const name = entry.skill?.name ?? entry.name
+  const invalid = entry.kind === 'files' && entry.skill?.valid === false
+  const disabled = entry.kind === 'link' && !entry.enabled
+  const meta =
+    [entry.skill?.description, entry.target].filter((part) => part).join(' · ') ||
+    entry.skill?.error ||
+    '—'
+  return (
+    <div className={css.entryHead}>
+      <span className={css.entryName}>{name}</span>
+      <Tag tone={entry.dangling || invalid ? 'warning' : 'neutral'}>
+        {entry.kind === 'link'
+          ? disabled
+            ? 'disabled'
+            : entry.dangling
+              ? 'dangling'
+              : 'link'
+          : invalid
+            ? 'invalid'
+            : 'user files'}
+      </Tag>
+      <span className={css.entryMeta}>{meta}</span>
+      <span className={css.toolbarSpacer} />
+      <Switch
+        checked={entry.enabled}
+        onChange={() => onToggle(entry)}
+        label={entry.enabled ? `disable ${name}` : `enable ${name}`}
+        disabled={busy}
+      />
+      {entry.kind === 'link' && onRemove !== undefined && (
+        <Button type="button" size="sm" onClick={() => onRemove(entry)} disabled={busy}>
+          remove
+        </Button>
+      )}
+    </div>
+  )
+}
+
+interface WorkspaceProjectViewProps {
+  report: WorkspaceProjectReport
+  busy: boolean
+  onLinkSource: (skill: ProjectSourceSkill) => void
+  onToggleEntry: (entry: ProjectSkillEntry) => void
+  onRemoveEntry: (entry: ProjectSkillEntry) => void
+}
+
+/**
+ * The registered-workspace project view: grouped platform sources plus the
+ * project skills root (links and real entries). Exported for static render
+ * tests; the panel supplies the handlers.
+ */
+export function WorkspaceProjectView({
+  report,
+  busy,
+  onLinkSource,
+  onToggleEntry,
+  onRemoveEntry,
+}: WorkspaceProjectViewProps): ReactElement {
+  const sources = report.sources ?? []
+  const sourceSkills = report.sourceSkills ?? []
+  return (
+    <>
+      {sources.length > 0 && (
+        <section>
+          <h4 className={css.groupTitle}>platform sources</h4>
+          <p className={css.hint}>
+            read-only discovery of platform project folders — linking never
+            writes inside the source, and a row&apos;s link applies to the
+            whole source
+          </p>
+          {sources.map((source) => {
+            const skills =
+              source.state === 'ready'
+                ? sourceSkills.filter((skill) => skill.source === source.id)
+                : []
+            return (
+              <WorkspaceSourceGroup
+                key={source.id}
+                source={source}
+                skills={skills}
+                busy={busy}
+                onLink={onLinkSource}
+              />
+            )
+          })}
+        </section>
+      )}
+      <section>
+        <h4 className={css.groupTitle}>project skills root</h4>
+        <p className={css.hint}>
+          entries under <code>.dsh/skills</code> — links are managed; real
+          directories or files can be toggled between this root and{' '}
+          <code>.dsh/skills-disabled</code>
+        </p>
+        {report.entries.length === 0 ? (
+          <p className={css.empty}>no entries in the project skills root yet.</p>
+        ) : (
+          <ul className={css.entries}>
+            {report.entries.map((entry) => (
+              <li key={`${entry.name}:${entry.kind}`} className={css.entryRow}>
+                <ProjectEntryRow
+                  entry={entry}
+                  busy={busy}
+                  onToggle={onToggleEntry}
+                  onRemove={onRemoveEntry}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
   )
 }
 
@@ -1917,6 +2383,80 @@ export function ProjectFolderSkillRow({
       )}
     </div>
   )
+}
+
+interface ProjectSourceSkillRowProps {
+  skill: ProjectSourceSkill
+  busy: boolean
+  onLink: (skill: ProjectSourceSkill) => void
+}
+
+/**
+ * One skill offered by a platform project source. This row is read-only
+ * discovery plus one action: `link` when the skill is available and linkable.
+ * Linked/disabled rows defer enable/remove to the project-skills-root section
+ * below, and every refusal (collision, unsafe, flat markdown) carries its
+ * reason in the meta text and the row title. Exported for the static render
+ * test.
+ */
+export function ProjectSourceSkillRow({
+  skill,
+  busy,
+  onLink,
+}: ProjectSourceSkillRowProps): ReactElement {
+  const tag = sourceSkillTag(skill)
+  const explanation = skill.error ?? ''
+  const meta =
+    (skill.state === 'available' || skill.state === 'linked' || skill.state === 'disabled'
+      ? skill.description
+      : explanation || skill.description) ||
+    skill.target ||
+    '—'
+  return (
+    <div className={css.entryHead} title={explanation || undefined}>
+      <span className={css.entryName}>{skill.name}</span>
+      <Tag tone={tag.tone}>{tag.text}</Tag>
+      {!skill.valid &&
+        (skill.state === 'available' ||
+          skill.state === 'linked' ||
+          skill.state === 'disabled') && (
+          <Tag tone="warning">invalid frontmatter</Tag>
+        )}
+      <span className={css.entryMeta}>{meta}</span>
+      <span className={css.toolbarSpacer} />
+      {skill.state === 'available' && skill.linkable && (
+        <Button
+          type="button"
+          size="sm"
+          aria-label={`link all available skills from ${skill.source}`}
+          onClick={() => onLink(skill)}
+          disabled={busy}
+        >
+          link
+        </Button>
+      )}
+    </div>
+  )
+}
+
+/** The tag wording of each source-skill state (warnings for unusable rows). */
+function sourceSkillTag(skill: ProjectSourceSkill): { tone: TagTone; text: string } {
+  switch (skill.state) {
+    case 'available':
+      return { tone: 'neutral', text: 'source skill' }
+    case 'linked':
+      return { tone: 'neutral', text: 'linked' }
+    case 'disabled':
+      return { tone: 'outline', text: 'disabled' }
+    case 'collision':
+      return { tone: 'warning', text: 'collision' }
+    case 'invalid':
+      return { tone: 'warning', text: 'invalid' }
+    case 'unsafe':
+      return { tone: 'warning', text: 'unsafe' }
+    case 'unsupported-flat':
+      return { tone: 'warning', text: 'flat .md' }
+  }
 }
 
 interface EntryCardProps {
