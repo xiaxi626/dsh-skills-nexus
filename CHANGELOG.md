@@ -4,6 +4,13 @@
 
 ## [Unreleased]
 
+**2026-12-19 · Changed · 本地测试与插件装载验证文档改用 `dsh` 命令替代 `npx @deepseek-ai/dsh`**
+
+- **背景**：`@deepseek-ai/dsh` 从未发布稳定版，registry 上全部为 `-rc.x` / `-alpha.x` 预发布版本，`latest` dist-tag 当前指向 `0.3.0-rc.4`。npm 12 起将无版本号的 `npx pkg` 严格解析为 semver `pkg@*` 范围，而 `*` 依 semver 规范不匹配预发布版——`npx @deepseek-ai/dsh web --patch overlay.yml` 因此报 `ETARGET No matching version found for @deepseek-ai/dsh@*`。此前该命令能跑靠的是本机曾全局装过 dsh、npx 走了已安装版本的捷径；一旦捷径断掉（换 shell / 重装 npm / shim 失效）就复现失败。项目内 `README.md` / `README_CN.md` 与 `docs/install.md` / `docs/install.zh-CN.md` 一直采用不带 `npx` 的 `dsh ...` 主流写法，本次改动将 `README_FULL.md` / `README_FULL.zh-CN.md` / `docs/verify-plugin-install.md` / `docs/verify-plugin-install.zh-CN.md` 与之对齐。
+- **变更**：4 个 markdown 文件共 18 处 `npx @deepseek-ai/dsh <subcmd>` 一律改为 `dsh <subcmd>`（`README_FULL*` 各 2 处：本地测试第三步命令块与冷重启兜底行内引用；`docs/verify-plugin-install*` 各 7 处：Windows 与 macOS/Linux 两段的 [a]/[c]/[e] 步骤，以及推送后 `github:` 复验段）。同时在 `README_FULL*` 的「第三步 / Step 3 — 用 patch 模式启动 DSH」段前新增一段 `> **前置** / > **Prerequisite**` callout，提示 `dsh` 需已在 PATH，若未装用 `npm i -g @deepseek-ai/dsh@latest`，并解释 `@latest` 不可省的理由（semver `*` 不匹配预发布）。`docs/verify-plugin-install*`、`docs/install*` 与 CHANGELOG 历史条目中的旧命令值（当时的验证记录）不回填。
+- **验证方式**：`grep -rn 'npx @deepseek-ai/dsh' README_FULL.md README_FULL.zh-CN.md docs/verify-plugin-install.md docs/verify-plugin-install.zh-CN.md` 零命中；本机 Windows 26H2 + npm 12.0.1 + Node v26.15.1 实测 `npm i -g @deepseek-ai/dsh@latest` 后 `dsh --version` = `0.3.0-rc.4`、`dsh web --patch overlay.yml` 冷启动成功。纯文档改动，不涉及四步门禁（`typecheck` / `lint` / `test:build` / `test`）。
+- **如何辨识改动**：改动 4 个 markdown 文件（不含本条 CHANGELOG 记录本身）：`README_FULL.md` 新增 7 行 Prerequisite callout + 2 处命令替换；`README_FULL.zh-CN.md` 新增 1 行前置 callout + 2 处命令替换；`docs/verify-plugin-install.md` / `.zh-CN.md` 各 7 处命令替换、无新增。`grep -c "npx @deepseek-ai/dsh" README_FULL.md README_FULL.zh-CN.md docs/verify-plugin-install.md docs/verify-plugin-install.zh-CN.md` 均为 `0`。
+
 ## [0.13.0] - 2026-12-19
 
 **2026-12-14 · Changed · registered workspace 报告可折叠与文案统一**

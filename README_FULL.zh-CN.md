@@ -627,8 +627,10 @@ EOF
 
 ### 第三步：用 patch 模式启动 DSH
 
+> **前置**：以下命令假定 `dsh` 已在 shell PATH。若尚未安装，先跑 `npm i -g @deepseek-ai/dsh@latest`。`@latest` 不能省——`@deepseek-ai/dsh` 目前只发布预发布版（`-rc` / `-alpha`），npm 12 起无版本号的 `npx pkg` / `npm i pkg` 会被严格解析为 `pkg@*`，而 semver 的 `*` 不匹配预发布版，会直接报 `ETARGET No matching version found for @deepseek-ai/dsh@*`。
+
 ```bash
-npx @deepseek-ai/dsh web --patch overlay.yml
+dsh web --patch overlay.yml
 ```
 
 这只把 nexus 作为临时 layer 挂载进**当前这个 DSH 进程**——进程一停 layer 就消失，不会写进 profile。插件侧构建好之后，本次会话的 web 设置页还会出现 [Skills Nexus 面板](#web-面板插件侧可选)。注意它**不会**把 `dsh-skills-nexus` 命令放进你的 shell PATH；shell 里的命令来自第四步的 `npm link`。**每次改了代码重新 `npm run build` 后，重启 DSH 生效。**
@@ -675,7 +677,7 @@ npm link
 
 第三步启动的 DSH 进程确实是在第四步加 skill **之前**就跑起来的——但默认配置下**不需要重启**：官方 filesystem provider 一直在监听 `~/.dsh/skills/`，CLI 刚建的 symlink 会在稳定窗口内被拾取。在运行中的 DSH 会话里开一个**新对话**，问一句「你有哪些 skill」，`theme-port-skill` 应当出现在列表里。
 
-如果你的宿主没启用 filesystem watcher（或 skill 迟迟不出现），退回重启兜底：回到第三步的终端按 `Ctrl+C` 停掉进程，重新跑一遍 `npx @deepseek-ai/dsh web --patch overlay.yml`，DSH 会在启动时重新扫描 skills 根目录。
+如果你的宿主没启用 filesystem watcher（或 skill 迟迟不出现），退回重启兜底：回到第三步的终端按 `Ctrl+C` 停掉进程，重新跑一遍 `dsh web --patch overlay.yml`，DSH 会在启动时重新扫描 skills 根目录。
 
 ### 本地测试后的清理
 

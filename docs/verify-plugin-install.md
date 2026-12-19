@@ -86,14 +86,14 @@ PROJECT="$(cygpath -m ~/Downloads/dsh-skills-nexus)"   # ← your path (forward 
 cd "$PROJECT"
 
 echo "--- [a] install the local package ---"
-npx @deepseek-ai/dsh plugin --profile web add "file:$PROJECT"; echo "exit=$?"
+dsh plugin --profile web add "file:$PROJECT"; echo "exit=$?"
 
 echo "--- [b] confirm registration in the bundles layer ---"
 cat ~/.dsh/profiles/web/package.json
 # expected: dsh.profile.bundles contains "dsh-skills-nexus"; dependencies has the file: entry
 
 echo "--- [c] cold boot (the original crash point) ---"
-npx @deepseek-ai/dsh web --no-open
+dsh web --no-open
 # expected: prints "dsh web: http://127.0.0.1:3080", no loader errors, process stays up
 ```
 
@@ -108,7 +108,7 @@ Back in the [c] window, `Ctrl+C` to stop the service, then clean up:
 
 ```bash
 echo "--- [e] cleanup: remove the plugin ---"
-npx @deepseek-ai/dsh plugin --profile web remove dsh-skills-nexus; echo "exit=$?"
+dsh plugin --profile web remove dsh-skills-nexus; echo "exit=$?"
 cat ~/.dsh/profiles/web/package.json
 # expected: bundles back to base entries; dsh-skills-nexus gone from dependencies
 ```
@@ -120,19 +120,19 @@ PROJECT="$(pwd)"          # ← run from the repo root; or use an absolute path
 cd "$PROJECT"
 
 echo "--- [a] install the local package ---"
-npx @deepseek-ai/dsh plugin --profile web add "file:$PROJECT"; echo "exit=$?"
+dsh plugin --profile web add "file:$PROJECT"; echo "exit=$?"
 
 echo "--- [b] confirm registration in the bundles layer ---"
 cat ~/.dsh/profiles/web/package.json
 
 echo "--- [c] cold boot (the original crash point) ---"
-npx @deepseek-ai/dsh web --no-open
+dsh web --no-open
 # expected: same as Windows; keep it running, run [d] in another terminal:
 #   curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3080   # expected: 200
 # then Ctrl+C in the [c] window:
 
 echo "--- [e] cleanup: remove the plugin ---"
-npx @deepseek-ai/dsh plugin --profile web remove dsh-skills-nexus; echo "exit=$?"
+dsh plugin --profile web remove dsh-skills-nexus; echo "exit=$?"
 cat ~/.dsh/profiles/web/package.json
 ```
 
@@ -159,7 +159,7 @@ Once the fix commit is pushed, swap [a] for the real spec and re-run [b]–[e] t
 cover the tarball-fetch step:
 
 ```bash
-npx @deepseek-ai/dsh plugin --profile web add "github:xiaxi626/dsh-skills-nexus"
+dsh plugin --profile web add "github:xiaxi626/dsh-skills-nexus"
 ```
 
 If you then go on to verify skill functionality (`dsh-skills-nexus add`, etc.),

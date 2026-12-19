@@ -72,14 +72,14 @@ PROJECT="$(cygpath -m ~/Downloads/dsh-skills-nexus)"   # ← 改成你的路径�
 cd "$PROJECT"
 
 echo "--- [a] 安装本地包 ---"
-npx @deepseek-ai/dsh plugin --profile web add "file:$PROJECT"; echo "exit=$?"
+dsh plugin --profile web add "file:$PROJECT"; echo "exit=$?"
 
 echo "--- [b] 确认注册进 bundles 层 ---"
 cat ~/.dsh/profiles/web/package.json
 # 期望：dsh.profile.bundles 含 "dsh-skills-nexus"，dependencies 含 file: 条目
 
 echo "--- [c] 冷启动（原事故崩溃点）---"
-npx @deepseek-ai/dsh web --no-open
+dsh web --no-open
 # 期望：打印 "dsh web: http://127.0.0.1:3080"，无 loader 报错、进程不退出；保持运行
 ```
 
@@ -94,7 +94,7 @@ curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3080   # 期望：200
 
 ```bash
 echo "--- [e] 清理：移除插件 ---"
-npx @deepseek-ai/dsh plugin --profile web remove dsh-skills-nexus; echo "exit=$?"
+dsh plugin --profile web remove dsh-skills-nexus; echo "exit=$?"
 cat ~/.dsh/profiles/web/package.json
 # 期望：bundles 只剩基础项，dependencies 中 dsh-skills-nexus 已消失
 ```
@@ -106,19 +106,19 @@ PROJECT="$(pwd)"          # ← 在仓库根目录执行；或写绝对路径
 cd "$PROJECT"
 
 echo "--- [a] 安装本地包 ---"
-npx @deepseek-ai/dsh plugin --profile web add "file:$PROJECT"; echo "exit=$?"
+dsh plugin --profile web add "file:$PROJECT"; echo "exit=$?"
 
 echo "--- [b] 确认注册进 bundles 层 ---"
 cat ~/.dsh/profiles/web/package.json
 
 echo "--- [c] 冷启动（原事故崩溃点）---"
-npx @deepseek-ai/dsh web --no-open
+dsh web --no-open
 # 期望同 Windows；保持运行，另开终端跑 [d]：
 #   curl -s -o /dev/null -w "%{http_code}\n" http://127.0.0.1:3080   # 期望：200
 # [c] 窗口 Ctrl+C 后：
 
 echo "--- [e] 清理：移除插件 ---"
-npx @deepseek-ai/dsh plugin --profile web remove dsh-skills-nexus; echo "exit=$?"
+dsh plugin --profile web remove dsh-skills-nexus; echo "exit=$?"
 cat ~/.dsh/profiles/web/package.json
 ```
 
@@ -143,7 +143,7 @@ cat ~/.dsh/profiles/web/package.json
 修复提交并推送后，把 [a] 换成真实规格，重跑 [b]–[e]，补齐 tarball 拉取这一环：
 
 ```bash
-npx @deepseek-ai/dsh plugin --profile web add "github:xiaxi626/dsh-skills-nexus"
+dsh plugin --profile web add "github:xiaxi626/dsh-skills-nexus"
 ```
 
 此后若继续验证 skill 功能（`dsh-skills-nexus add` 等），请移步另外两份 `verify-*`

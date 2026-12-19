@@ -875,8 +875,16 @@ EOF
 
 ### Step 3 — start DSH in patch mode
 
+> **Prerequisite**: the command below assumes `dsh` is already on your shell
+> PATH. If not, run `npm i -g @deepseek-ai/dsh@latest` first. The `@latest`
+> tag cannot be omitted — `@deepseek-ai/dsh` has only ever published
+> pre-releases (`-rc` / `-alpha`), and npm 12 resolves a versionless
+> `npx pkg` / `npm i pkg` strictly as `pkg@*`, which by semver does not match
+> pre-releases; the command then fails with `ETARGET No matching version found
+> for @deepseek-ai/dsh@*`.
+
 ```bash
-npx @deepseek-ai/dsh web --patch overlay.yml
+dsh web --patch overlay.yml
 ```
 
 This mounts nexus as a temporary layer **for this DSH process only** — stop the
@@ -941,7 +949,7 @@ conversation** in the running DSH session and ask "what skills do you have?"
 
 If your host runs without the filesystem watcher (or the skill does not show
 up), fall back to a restart: stop the Step 3 process with `Ctrl+C`, re-run
-`npx @deepseek-ai/dsh web --patch overlay.yml`, and DSH will rescan the
+`dsh web --patch overlay.yml`, and DSH will rescan the
 skills root on boot.
 
 ### Clean up after local testing
