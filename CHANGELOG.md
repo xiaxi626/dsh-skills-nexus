@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-19
+
 **2026-12-14 · Changed · registered workspace 报告可折叠与文案统一**
 
 - **背景**：registered workspace 的 `load` 会展开大量平台来源与 project skills root 信息，操作结束后缺少收纳方式；项目页顶部说明仍只描述手填项目文件夹，registry 按钮文案也与手填区的 `refresh` 不一致。
